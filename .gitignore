@@ -1,0 +1,12 @@
+**/node_modules/
+node_modules/
+.env
+**/.env
+.env.local
+**/.env.*
+!**/.env.example
+**/dist/
+dist/
+*.log
+.DS_Store
+StreetCraft_Foods_Presentation.html
