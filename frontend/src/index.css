@@ -5,6 +5,12 @@
     font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI',
       Roboto, sans-serif;
   }
+
+  /* Hide Microsoft Edge's duplicate password eye icon */
+  input[type='password']::-ms-reveal,
+  input[type='password']::-ms-clear {
+    display: none;
+  }
 }
 
 @keyframes tickPop {
