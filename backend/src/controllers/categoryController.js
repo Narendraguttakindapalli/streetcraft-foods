@@ -1,29 +1,29 @@
 import mongoose from 'mongoose';
 import Category from '../models/Category.js';
 import Product from '../models/Product.js';
-import Stall from '../models/Stall.js';
+import {
+  resolveOwnerStallScope,
+  verifyStallOwnership,
+} from '../utils/ownerScope.js';
 
 const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// @desc    Get categories (scoped by stallId for Owner, locked to assigned stall for Worker)
-// @route   GET /api/categories?stallId=all|<id>&includeInactive=true|false
-// @access  Private (Owner, Worker)
 export const getCategories = async (req, res, next) => {
   try {
-    const { includeInactive } = req.query;
-    const filter = {};
+    const { includeInactive, stallId } = req.query;
+    let filter = {};
+    let ownerProductMatch = { isActive: true };
 
-    if (req.scopedStallId) {
-      if (!mongoose.Types.ObjectId.isValid(req.scopedStallId)) {
-        return res.status(400).json({
-          success: false,
-          message: 'Invalid stallId parameter.',
-        });
-      }
-      filter.stallId = new mongoose.Types.ObjectId(req.scopedStallId);
+    if (req.user.role === 'owner') {
+      const { scopedMatch } = await resolveOwnerStallScope(req.user._id, stallId);
+      filter = { ...scopedMatch };
+      ownerProductMatch = { ...scopedMatch, isActive: true };
+    } else if (req.scopedStallId) {
+      const objId = new mongoose.Types.ObjectId(req.scopedStallId);
+      filter.stallId = objId;
+      ownerProductMatch = { stallId: objId, isActive: true };
     }
 
-    // Workers only see active categories; Owner can request inactive too
     if (req.user.role === 'worker' || includeInactive !== 'true') {
       filter.isActive = true;
     }
@@ -32,9 +32,8 @@ export const getCategories = async (req, res, next) => {
       .populate('stallId', 'name stallCode isActive')
       .sort({ displayOrder: 1, name: 1 });
 
-    // Count active products per category from real DB
     const productCounts = await Product.aggregate([
-      { $match: { isActive: true } },
+      { $match: ownerProductMatch },
       { $group: { _id: '$categoryId', count: { $sum: 1 } } },
     ]);
 
@@ -57,9 +56,6 @@ export const getCategories = async (req, res, next) => {
   }
 };
 
-// @desc    Create a category for a specific stall
-// @route   POST /api/categories
-// @access  Private (Owner only)
 export const createCategory = async (req, res, next) => {
   try {
     const { stallId, name, displayOrder } = req.body;
@@ -71,13 +67,7 @@ export const createCategory = async (req, res, next) => {
       });
     }
 
-    const stall = await Stall.findById(stallId);
-    if (!stall) {
-      return res.status(404).json({
-        success: false,
-        message: 'Selected stall does not exist.',
-      });
-    }
+    const stall = await verifyStallOwnership(req.user._id, stallId);
 
     const trimmedName = name.trim();
     const duplicate = await Category.findOne({
@@ -113,9 +103,6 @@ export const createCategory = async (req, res, next) => {
   }
 };
 
-// @desc    Update category name or displayOrder
-// @route   PUT /api/categories/:id
-// @access  Private (Owner only)
 export const updateCategory = async (req, res, next) => {
   try {
     const category = await Category.findById(req.params.id);
@@ -125,6 +112,8 @@ export const updateCategory = async (req, res, next) => {
         message: 'Category not found.',
       });
     }
+
+    await verifyStallOwnership(req.user._id, category.stallId);
 
     const { name, displayOrder } = req.body;
 
@@ -166,9 +155,6 @@ export const updateCategory = async (req, res, next) => {
   }
 };
 
-// @desc    Archive or restore category (soft toggle)
-// @route   PATCH /api/categories/:id/status
-// @access  Private (Owner only)
 export const toggleCategoryStatus = async (req, res, next) => {
   try {
     const category = await Category.findById(req.params.id);
@@ -178,6 +164,8 @@ export const toggleCategoryStatus = async (req, res, next) => {
         message: 'Category not found.',
       });
     }
+
+    await verifyStallOwnership(req.user._id, category.stallId);
 
     category.isActive = !category.isActive;
     await category.save();

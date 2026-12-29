@@ -4,6 +4,10 @@ import OrderItem from '../models/OrderItem.js';
 import Worker from '../models/Worker.js';
 import Stall from '../models/Stall.js';
 import { getIO } from '../config/socket.js';
+import {
+  resolveOwnerStallScope,
+  verifyStallOwnership,
+} from '../utils/ownerScope.js';
 
 const attachItemsToOrders = async (orders) => {
   if (!orders.length) return [];
@@ -27,16 +31,13 @@ const attachItemsToOrders = async (orders) => {
 
 export const getWorkerOrders = async (req, res, next) => {
   try {
-    const { tab = 'active', search = '' } = req.query;
+    const { tab = 'active', search = '', stallId } = req.query;
 
-    const filter = {};
-    if (req.scopedStallId) {
-      if (!mongoose.Types.ObjectId.isValid(req.scopedStallId)) {
-        return res.status(400).json({
-          success: false,
-          message: 'Invalid stallId.',
-        });
-      }
+    let filter = {};
+    if (req.user.role === 'owner') {
+      const { scopedMatch } = await resolveOwnerStallScope(req.user._id, stallId);
+      filter = { ...scopedMatch };
+    } else if (req.scopedStallId) {
       filter.stallId = new mongoose.Types.ObjectId(req.scopedStallId);
     }
 
@@ -96,7 +97,9 @@ export const updateOrderStatus = async (req, res, next) => {
       });
     }
 
-    if (
+    if (req.user.role === 'owner') {
+      await verifyStallOwnership(req.user._id, order.stallId);
+    } else if (
       req.user.role === 'worker' &&
       order.stallId.toString() !== req.scopedStallId
     ) {
@@ -212,7 +215,11 @@ export const verifyCustomerToken = async (req, res, next) => {
       });
     }
 
-    const stall = await Stall.findById(targetStallId);
+    const stall =
+      req.user.role === 'owner'
+        ? await verifyStallOwnership(req.user._id, targetStallId)
+        : await Stall.findById(targetStallId);
+
     if (!stall) {
       return res.status(404).json({
         success: false,

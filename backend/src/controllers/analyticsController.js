@@ -1,8 +1,8 @@
-import mongoose from 'mongoose';
 import Order from '../models/Order.js';
 import OrderItem from '../models/OrderItem.js';
 import Expense from '../models/Expense.js';
 import Stall from '../models/Stall.js';
+import { resolveOwnerStallScope } from '../utils/ownerScope.js';
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
@@ -13,7 +13,7 @@ const getISTBoundaries = () => {
   const year = istNow.getUTCFullYear();
   const month = istNow.getUTCMonth();
   const date = istNow.getUTCDate();
-  const dayOfWeek = istNow.getUTCDay(); // 0 = Sun, 1 = Mon...
+  const dayOfWeek = istNow.getUTCDay();
   const daysSinceMonday = (dayOfWeek + 6) % 7;
 
   const startOfToday = new Date(Date.UTC(year, month, date) - IST_OFFSET_MS);
@@ -77,23 +77,13 @@ const csvEscape = (val) => {
   return str;
 };
 
-// @desc    Full Analytics & Profit/Loss Overview (scoped by All or Single Stall)
-// @route   GET /api/analytics/overview?stallId=all|<id>
-// @access  Private (Owner only)
 export const getAnalyticsOverview = async (req, res, next) => {
   try {
     const { stallId } = req.query;
-    let scopedMatch = {};
-
-    if (stallId && stallId !== 'all') {
-      if (!mongoose.Types.ObjectId.isValid(stallId)) {
-        return res.status(400).json({
-          success: false,
-          message: 'Invalid stallId parameter.',
-        });
-      }
-      scopedMatch = { stallId: new mongoose.Types.ObjectId(stallId) };
-    }
+    const { ownedIds, scopedMatch } = await resolveOwnerStallScope(
+      req.user._id,
+      stallId
+    );
 
     const {
       startOfToday,
@@ -106,6 +96,7 @@ export const getAnalyticsOverview = async (req, res, next) => {
 
     const paidFilter = { ...scopedMatch, paymentStatus: 'paid' };
     const expenseFilter = { ...scopedMatch, isActive: true };
+    const ownerAllStallMatch = { stallId: { $in: ownedIds } };
 
     const [
       salesTodayAgg,
@@ -123,7 +114,7 @@ export const getAnalyticsOverview = async (req, res, next) => {
       weeklyExpAgg,
       monthlySalesAgg,
       monthlyExpAgg,
-      allStalls,
+      ownerStalls,
       stallSalesAgg,
       stallExpAgg,
       productSalesAgg,
@@ -165,7 +156,6 @@ export const getAnalyticsOverview = async (req, res, next) => {
         ...paidFilter,
         orderStatus: { $in: ['new', 'preparing', 'ready'] },
       }),
-      // Daily (last 14 days)
       Order.aggregate([
         { $match: { ...paidFilter, createdAt: { $gte: last14Days } } },
         {
@@ -197,7 +187,6 @@ export const getAnalyticsOverview = async (req, res, next) => {
           },
         },
       ]),
-      // Weekly (last 8 weeks)
       Order.aggregate([
         { $match: { ...paidFilter, createdAt: { $gte: last8Weeks } } },
         {
@@ -231,7 +220,6 @@ export const getAnalyticsOverview = async (req, res, next) => {
         },
         { $sort: { _id: 1 } },
       ]),
-      // Monthly (last 6 months)
       Order.aggregate([
         { $match: { ...paidFilter, createdAt: { $gte: last6Months } } },
         {
@@ -263,10 +251,10 @@ export const getAnalyticsOverview = async (req, res, next) => {
           },
         },
       ]),
-      // Stall Comparison (always across all stalls)
-      Stall.find().sort({ createdAt: 1 }),
+      // Strictly ONLY this owner's stalls for Stall Comparison
+      Stall.find({ createdBy: req.user._id }).sort({ createdAt: 1 }),
       Order.aggregate([
-        { $match: { paymentStatus: 'paid' } },
+        { $match: { ...ownerAllStallMatch, paymentStatus: 'paid' } },
         {
           $group: {
             _id: '$stallId',
@@ -276,10 +264,9 @@ export const getAnalyticsOverview = async (req, res, next) => {
         },
       ]),
       Expense.aggregate([
-        { $match: { isActive: true } },
+        { $match: { ...ownerAllStallMatch, isActive: true } },
         { $group: { _id: '$stallId', expenses: { $sum: '$amount' } } },
       ]),
-      // Product-wise sales report (strictly paid orders)
       OrderItem.aggregate([
         { $match: scopedMatch },
         {
@@ -303,7 +290,6 @@ export const getAnalyticsOverview = async (req, res, next) => {
         },
         { $sort: { totalRevenue: -1, totalQuantity: -1 } },
       ]),
-      // Expense Category Breakdown
       Expense.aggregate([
         { $match: expenseFilter },
         { $group: { _id: '$category', total: { $sum: '$amount' } } },
@@ -329,7 +315,6 @@ export const getAnalyticsOverview = async (req, res, next) => {
     const totalOrders = salesAllAgg[0]?.orders || 0;
     const totalExpenses = num(expAllAgg[0]?.total);
 
-    // Build complete 14-day timeline (including zero-activity days)
     const dailySalesMap = Object.fromEntries(dailySalesAgg.map((d) => [d._id, d]));
     const dailyExpMap = Object.fromEntries(dailyExpAgg.map((d) => [d._id, d]));
     const dailySeries = [];
@@ -348,7 +333,6 @@ export const getAnalyticsOverview = async (req, res, next) => {
       });
     }
 
-    // Build weekly series
     const weekKeys = Array.from(
       new Set([
         ...weeklySalesAgg.map((w) => w._id),
@@ -370,7 +354,6 @@ export const getAnalyticsOverview = async (req, res, next) => {
       };
     });
 
-    // Build complete 6-month timeline
     const mSalesMap = Object.fromEntries(monthlySalesAgg.map((m) => [m._id, m]));
     const mExpMap = Object.fromEntries(monthlyExpAgg.map((m) => [m._id, m]));
     const monthlySeries = [];
@@ -393,14 +376,13 @@ export const getAnalyticsOverview = async (req, res, next) => {
       });
     }
 
-    // Stall comparison
     const sSalesMap = Object.fromEntries(
       stallSalesAgg.map((s) => [s._id.toString(), s])
     );
     const sExpMap = Object.fromEntries(
       stallExpAgg.map((s) => [s._id.toString(), s])
     );
-    const stallComparison = allStalls.map((st) => {
+    const stallComparison = ownerStalls.map((st) => {
       const idStr = st._id.toString();
       const rev = num(sSalesMap[idStr]?.revenue);
       const exp = num(sExpMap[idStr]?.expenses);
@@ -465,25 +447,15 @@ export const getAnalyticsOverview = async (req, res, next) => {
   }
 };
 
-// @desc    Download Business P&L + Orders + Expenses CSV Report
-// @route   GET /api/analytics/export-csv?stallId=all|<id>
-// @access  Private (Owner only)
 export const exportBusinessReportCSV = async (req, res, next) => {
   try {
     const { stallId } = req.query;
-    let scopedMatch = {};
-    let scopeLabel = 'All Stalls Combined';
+    const { scopedMatch } = await resolveOwnerStallScope(req.user._id, stallId);
 
+    let scopeLabel = `${req.user.name} — All Owned Stalls`;
     if (stallId && stallId !== 'all') {
-      if (!mongoose.Types.ObjectId.isValid(stallId)) {
-        return res.status(400).json({
-          success: false,
-          message: 'Invalid stallId parameter.',
-        });
-      }
       const stall = await Stall.findById(stallId);
       if (stall) scopeLabel = `${stall.name} (${stall.stallCode})`;
-      scopedMatch = { stallId: new mongoose.Types.ObjectId(stallId) };
     }
 
     const [orders, expenses] = await Promise.all([
@@ -502,9 +474,14 @@ export const exportBusinessReportCSV = async (req, res, next) => {
     const netProfit = totalRevenue - totalExpenses;
 
     const lines = [];
-    lines.push('StreetCraft Foods — BUSINESS PROFIT & LOSS REPORT');
+    lines.push('STREETCRAFT FOODS — BUSINESS PROFIT & LOSS REPORT');
+    lines.push(`Owner,${csvEscape(req.user.name)}`);
     lines.push(`Scope,${csvEscape(scopeLabel)}`);
-    lines.push(`Generated At (IST),${csvEscape(new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }))}`);
+    lines.push(
+      `Generated At (IST),${csvEscape(
+        new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })
+      )}`
+    );
     lines.push('');
     lines.push('SUMMARY');
     lines.push(`Total Paid Orders,${orders.length}`);
@@ -513,7 +490,9 @@ export const exportBusinessReportCSV = async (req, res, next) => {
     lines.push(`Net Profit (Revenue - Expenses) (INR),${netProfit.toFixed(2)}`);
     lines.push('');
     lines.push('PAID ORDERS');
-    lines.push('Order Number,Token,Stall,Source,Customer,Total (INR),Order Status,Date (IST)');
+    lines.push(
+      'Order Number,Token,Stall,Source,Customer,Total (INR),Order Status,Date (IST)'
+    );
     for (const o of orders) {
       lines.push(
         [
@@ -524,7 +503,9 @@ export const exportBusinessReportCSV = async (req, res, next) => {
           o.customerName,
           o.totalAmount.toFixed(2),
           o.orderStatus,
-          new Date(o.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }),
+          new Date(o.createdAt).toLocaleString('en-IN', {
+            timeZone: 'Asia/Kolkata',
+          }),
         ]
           .map(csvEscape)
           .join(',')
@@ -533,7 +514,9 @@ export const exportBusinessReportCSV = async (req, res, next) => {
 
     lines.push('');
     lines.push('BUSINESS EXPENSES');
-    lines.push('Title,Category,Stall,Payment Mode,Amount (INR),Expense Date (IST),Notes');
+    lines.push(
+      'Title,Category,Stall,Payment Mode,Amount (INR),Expense Date (IST),Notes'
+    );
     for (const e of expenses) {
       lines.push(
         [
@@ -542,7 +525,9 @@ export const exportBusinessReportCSV = async (req, res, next) => {
           `${e.stallId?.name || ''} (${e.stallId?.stallCode || ''})`,
           e.paymentMode,
           e.amount.toFixed(2),
-          new Date(e.expenseDate).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' }),
+          new Date(e.expenseDate).toLocaleDateString('en-IN', {
+            timeZone: 'Asia/Kolkata',
+          }),
           e.notes || '',
         ]
           .map(csvEscape)

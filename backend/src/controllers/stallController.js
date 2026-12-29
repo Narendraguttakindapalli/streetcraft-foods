@@ -1,9 +1,13 @@
-import mongoose from 'mongoose';
+import crypto from 'crypto';
 import Stall from '../models/Stall.js';
 import Worker from '../models/Worker.js';
 import Order from '../models/Order.js';
 import Expense from '../models/Expense.js';
 import Inventory from '../models/Inventory.js';
+import {
+  resolveOwnerStallScope,
+  verifyStallOwnership,
+} from '../utils/ownerScope.js';
 
 const buildSlug = (text) => {
   return text
@@ -26,15 +30,16 @@ const getStartOfTodayIST = () => {
 
 export const getStalls = async (req, res, next) => {
   try {
-    let filter = {};
-    if (req.user.role === 'worker') {
-      filter = { _id: req.user.stallId._id };
-    }
+    const filter =
+      req.user.role === 'worker'
+        ? { _id: req.user.stallId._id }
+        : { createdBy: req.user._id };
 
     const stalls = await Stall.find(filter).sort({ createdAt: 1 });
+    const stallIds = stalls.map((s) => s._id);
 
     const workerCounts = await Worker.aggregate([
-      { $match: { isActive: true } },
+      { $match: { isActive: true, stallId: { $in: stallIds } } },
       { $group: { _id: '$stallId', count: { $sum: 1 } } },
     ]);
 
@@ -71,7 +76,11 @@ export const getStallById = async (req, res, next) => {
       });
     }
 
-    const stall = await Stall.findById(id);
+    const stall =
+      req.user.role === 'owner'
+        ? await verifyStallOwnership(req.user._id, id)
+        : await Stall.findById(id);
+
     if (!stall) {
       return res.status(404).json({
         success: false,
@@ -118,18 +127,24 @@ export const createStall = async (req, res, next) => {
       });
     }
 
-    const existingCount = await Stall.countDocuments();
+    const ownerStallCount = await Stall.countDocuments({ createdBy: req.user._id });
     const generatedCode = stallCode
       ? stallCode.trim().toUpperCase()
-      : `STALL-0${existingCount + 1}`;
+      : `STALL-0${ownerStallCount + 1}`;
 
-    const generatedSlug = slug ? buildSlug(slug) : buildSlug(name);
+    let generatedSlug = slug ? buildSlug(slug) : buildSlug(name);
 
     if (!generatedSlug) {
       return res.status(400).json({
         success: false,
         message: 'Could not generate a valid URL slug. Use alphanumeric characters.',
       });
+    }
+
+    // Ensure globally unique QR slug even if another owner uses the same stall name
+    const existingSlug = await Stall.exists({ slug: generatedSlug });
+    if (existingSlug) {
+      generatedSlug = `${generatedSlug}-${crypto.randomBytes(2).toString('hex')}`;
     }
 
     const stall = await Stall.create({
@@ -161,13 +176,7 @@ export const createStall = async (req, res, next) => {
 
 export const updateStall = async (req, res, next) => {
   try {
-    const stall = await Stall.findById(req.params.id);
-    if (!stall) {
-      return res.status(404).json({
-        success: false,
-        message: 'Stall not found.',
-      });
-    }
+    const stall = await verifyStallOwnership(req.user._id, req.params.id);
 
     const {
       name,
@@ -184,7 +193,7 @@ export const updateStall = async (req, res, next) => {
 
     if (name !== undefined) stall.name = name.trim();
     if (stallCode !== undefined) stall.stallCode = stallCode.trim().toUpperCase();
-    if (slug !== undefined) stall.slug = buildSlug(slug);
+    if (slug !== undefined && slug.trim()) stall.slug = buildSlug(slug);
     if (location !== undefined) stall.location = location.trim();
     if (address !== undefined) stall.address = address.trim();
     if (contactPhone !== undefined) stall.contactPhone = contactPhone.trim();
@@ -214,13 +223,7 @@ export const updateStall = async (req, res, next) => {
 
 export const toggleStallStatus = async (req, res, next) => {
   try {
-    const stall = await Stall.findById(req.params.id);
-    if (!stall) {
-      return res.status(404).json({
-        success: false,
-        message: 'Stall not found.',
-      });
-    }
+    const stall = await verifyStallOwnership(req.user._id, req.params.id);
 
     stall.isActive = !stall.isActive;
     await stall.save();
@@ -238,21 +241,10 @@ export const toggleStallStatus = async (req, res, next) => {
 export const getOwnerDashboardSummary = async (req, res, next) => {
   try {
     const { stallId } = req.query;
-
-    let stallFilter = {};
-    let scopedMatch = {};
-
-    if (stallId && stallId !== 'all') {
-      if (!mongoose.Types.ObjectId.isValid(stallId)) {
-        return res.status(400).json({
-          success: false,
-          message: 'Invalid stallId parameter.',
-        });
-      }
-      const objId = new mongoose.Types.ObjectId(stallId);
-      stallFilter = { _id: objId };
-      scopedMatch = { stallId: objId };
-    }
+    const { stallFilter, scopedMatch } = await resolveOwnerStallScope(
+      req.user._id,
+      stallId
+    );
 
     const startOfToday = getStartOfTodayIST();
 

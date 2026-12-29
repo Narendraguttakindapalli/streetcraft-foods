@@ -11,7 +11,6 @@ const stallSchema = new mongoose.Schema(
     stallCode: {
       type: String,
       required: [true, 'Stall code is required'],
-      unique: true,
       uppercase: true,
       trim: true,
     },
@@ -75,12 +74,15 @@ const stallSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
       required: true,
+      index: true,
     },
   },
   {
     timestamps: true,
   }
 );
+
+stallSchema.index({ createdBy: 1, stallCode: 1 }, { unique: true });
 
 const Stall = mongoose.model('Stall', stallSchema);
 

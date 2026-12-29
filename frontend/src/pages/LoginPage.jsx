@@ -1,3 +1,4 @@
+
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -78,7 +79,6 @@ const ModifiedStallVanIllustration = () => (
     />
     <ellipse cx="345" cy="374" rx="255" ry="11" fill="#0f172a" opacity="0.45" />
 
-    {/* ROOFTOP SIGNBOARD */}
     <rect x="165" y="64" width="290" height="46" rx="10" fill="#0f172a" stroke="#f59e0b" strokeWidth="3" />
     <rect x="173" y="71" width="274" height="32" rx="6" fill="#f59e0b" />
     <text
@@ -96,7 +96,6 @@ const ModifiedStallVanIllustration = () => (
     <rect x="235" y="110" width="8" height="14" fill="#475569" />
     <rect x="377" y="110" width="8" height="14" fill="#475569" />
 
-    {/* VAN BODY */}
     <path
       d="M 85 138 Q 85 122 103 122 L 478 122 Q 492 122 496 138 L 496 346 Q 496 356 484 356 L 96 356 Q 85 356 85 344 Z"
       fill="url(#vanBodyDay)"
@@ -122,7 +121,6 @@ const ModifiedStallVanIllustration = () => (
     <rect x="594" y="294" width="14" height="14" rx="4" fill="#fef08a" />
     <rect x="82" y="290" width="8" height="20" rx="3" fill="#ef4444" />
 
-    {/* OPEN SERVING WINDOW */}
     <rect
       x="130"
       y="164"
@@ -139,7 +137,6 @@ const ModifiedStallVanIllustration = () => (
     <rect x="330" y="188" width="14" height="18" rx="2" fill="#0f172a" />
     <rect x="350" y="188" width="14" height="18" rx="2" fill="#0f172a" />
 
-    {/* WORKER INSIDE */}
     <path d="M 225 296 L 232 238 Q 258 228 284 238 L 291 296 Z" fill="#0f172a" />
     <path d="M 239 246 L 277 246 L 281 296 L 235 296 Z" fill="#f59e0b" />
     <rect x="249" y="258" width="18" height="6" rx="2" fill="#0f172a" />
@@ -169,7 +166,6 @@ const ModifiedStallVanIllustration = () => (
     <line x1="325" y1="130" x2="315" y2="162" stroke="#fef3c7" strokeWidth="5" opacity="0.35" />
     <line x1="375" y1="130" x2="365" y2="162" stroke="#fef3c7" strokeWidth="5" opacity="0.35" />
 
-    {/* MOUNTED TOUCHSCREEN */}
     <rect x="402" y="168" width="78" height="120" rx="9" fill="#0f172a" stroke="#94a3b8" strokeWidth="2.5" />
     <rect x="409" y="176" width="64" height="98" rx="5" fill="url(#kioskScreenDay)" />
     <rect x="414" y="182" width="54" height="12" rx="3" fill="#0f172a" opacity="0.65" />
@@ -229,18 +225,15 @@ const ModifiedStallVanIllustration = () => (
 );
 
 const LoginPage = () => {
-  const { user, ownerExists, loading, login, setupOwner } = useAuth();
+  const { user, ownerExists, requireInviteKey, loading, login, setupOwner } = useAuth();
   const navigate = useNavigate();
 
-  // View modes: 'login' | 'signup' | 'forgot_email' | 'forgot_otp'
   const [viewMode, setViewMode] = useState('login');
 
-  // Login fields
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [showLoginPassword, setShowLoginPassword] = useState(false);
 
-  // Owner Sign Up fields
   const [signupData, setSignupData] = useState({
     name: '',
     phone: '',
@@ -253,7 +246,6 @@ const LoginPage = () => {
   const [showSignupConfirm, setShowSignupConfirm] = useState(false);
   const [showInviteKey, setShowInviteKey] = useState(false);
 
-  // Forgot Password OTP fields
   const [resetEmail, setResetEmail] = useState('');
   const [otp, setOtp] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -402,7 +394,6 @@ const LoginPage = () => {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 flex flex-col justify-between p-5 sm:p-8 lg:p-10">
-      {/* TOP BAR */}
       <div className="max-w-7xl w-full mx-auto flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-3">
           <div className="w-11 h-11 rounded-2xl bg-amber-500 text-slate-950 flex items-center justify-center shadow-lg">
@@ -424,9 +415,7 @@ const LoginPage = () => {
         </span>
       </div>
 
-      {/* UNIFIED CENTER CONTENT */}
       <div className="max-w-7xl w-full mx-auto grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-12 items-center my-6">
-        {/* LEFT: DAYTIME MODIFIED FOOD VAN */}
         <section className="order-2 lg:order-1 flex flex-col items-center">
           <ModifiedStallVanIllustration />
 
@@ -442,7 +431,6 @@ const LoginPage = () => {
           </div>
         </section>
 
-        {/* RIGHT: SIGN IN / OWNER SIGN UP / FORGOT PASSWORD */}
         <section className="order-1 lg:order-2 flex items-center justify-center">
           <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl overflow-hidden border border-slate-700/50">
             <div className="bg-slate-950 px-6 pt-6 pb-5 text-center">
@@ -453,20 +441,17 @@ const LoginPage = () => {
                 {viewMode === 'forgot_email' || viewMode === 'forgot_otp'
                   ? 'Owner Password Reset'
                   : viewMode === 'signup'
-                  ? !ownerExists
-                    ? 'First-Time Owner Setup'
-                    : 'New Owner Sign Up'
+                  ? 'Create Your Business Account'
                   : 'Sign In to StreetCraft Foods'}
               </h1>
               <p className="text-xs text-slate-400 mt-1">
                 {viewMode === 'forgot_email' || viewMode === 'forgot_otp'
                   ? 'Verify via 6-digit Email OTP'
                   : viewMode === 'signup'
-                  ? 'Create a Business Owner account'
+                  ? 'Your own private dashboard, stalls & daily profits'
                   : 'Owner & Stall Staff Portal'}
               </p>
 
-              {/* SIGN IN / OWNER SIGN UP SWITCH */}
               {(viewMode === 'login' || viewMode === 'signup') && (
                 <div className="mt-4 grid grid-cols-2 gap-1.5 bg-slate-900 p-1 rounded-xl border border-slate-800">
                   <button
@@ -504,7 +489,6 @@ const LoginPage = () => {
               )}
             </div>
 
-            {/* VIEW 1: LOGIN */}
             {viewMode === 'login' && (
               <form onSubmit={handleLoginSubmit} className="p-6 sm:p-7 space-y-4">
                 {successMsg && (
@@ -599,15 +583,14 @@ const LoginPage = () => {
               </form>
             )}
 
-            {/* VIEW 2: NEW OWNER SIGN UP */}
             {viewMode === 'signup' && (
               <form onSubmit={handleSignupSubmit} className="p-6 sm:p-7 space-y-3.5">
                 <div className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs leading-relaxed">
                   <Shield className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
                   <span>
-                    {!ownerExists
-                      ? 'No owner exists yet. Create your primary Business Owner account below.'
-                      : 'Enter the secret Owner Invite Key (from backend/.env) to register an additional Owner account.'}
+                    Start your own fresh workspace! You will get your own private
+                    dashboard to create stalls, workers, menus, and view your daily
+                    profits.
                   </span>
                 </div>
 
@@ -632,7 +615,7 @@ const LoginPage = () => {
                         onChange={(e) =>
                           setSignupData({ ...signupData, name: e.target.value })
                         }
-                        placeholder="Owner Name"
+                        placeholder="e.g., Akendra"
                         className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500"
                       />
                     </div>
@@ -745,7 +728,7 @@ const LoginPage = () => {
                   </div>
                 </div>
 
-                {ownerExists && (
+                {ownerExists && requireInviteKey && (
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
                       Owner Invite Key *
@@ -759,7 +742,7 @@ const LoginPage = () => {
                         onChange={(e) =>
                           setSignupData({ ...signupData, signupKey: e.target.value })
                         }
-                        placeholder="Enter OWNER_SIGNUP_KEY"
+                        placeholder="Enter Invite Key"
                         className="w-full pl-9 pr-9 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500"
                       />
                       <button
@@ -783,12 +766,11 @@ const LoginPage = () => {
                   disabled={submitting}
                   className="w-full py-2.5 px-4 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-sm rounded-xl transition shadow-sm cursor-pointer disabled:opacity-60"
                 >
-                  {submitting ? 'Creating Owner Account...' : 'Create Owner Account'}
+                  {submitting ? 'Creating Workspace...' : 'Create Owner Account'}
                 </button>
               </form>
             )}
 
-            {/* VIEW 3: FORGOT PASSWORD EMAIL */}
             {viewMode === 'forgot_email' && (
               <form onSubmit={handleSendOtp} className="p-6 sm:p-7 space-y-4">
                 <button
@@ -807,7 +789,7 @@ const LoginPage = () => {
                   <strong>Owner Only:</strong> Enter your registered Owner Gmail address
                   to receive a 6-digit OTP.{' '}
                   <em>
-                    (Workers: please ask the Owner to reset your password from the
+                    (Workers: please ask your Owner to reset your password from the
                     Workers page.)
                   </em>
                 </p>
@@ -846,7 +828,6 @@ const LoginPage = () => {
               </form>
             )}
 
-            {/* VIEW 4: ENTER OTP + NEW PASSWORD */}
             {viewMode === 'forgot_otp' && (
               <form onSubmit={handleResetPassword} className="p-6 sm:p-7 space-y-4">
                 <button
@@ -976,7 +957,6 @@ const LoginPage = () => {
         </section>
       </div>
 
-      {/* BOTTOM FOOTER */}
       <div className="max-w-7xl w-full mx-auto pt-4 border-t border-slate-800/70 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
         <span>Owner Control • Stall Worker Terminals • Customer Ordering</span>
         <span>Secured with JWT &amp; Razorpay</span>
@@ -984,5 +964,4 @@ const LoginPage = () => {
     </div>
   );
 };
-
 export default LoginPage;

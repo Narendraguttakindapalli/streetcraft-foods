@@ -17,7 +17,6 @@ const workerSchema = new mongoose.Schema(
     employeeCode: {
       type: String,
       required: [true, 'Employee code is required'],
-      unique: true,
       uppercase: true,
       trim: true,
     },
@@ -49,6 +48,8 @@ const workerSchema = new mongoose.Schema(
     timestamps: true,
   }
 );
+
+workerSchema.index({ stallId: 1, employeeCode: 1 }, { unique: true });
 
 const Worker = mongoose.model('Worker', workerSchema);
 

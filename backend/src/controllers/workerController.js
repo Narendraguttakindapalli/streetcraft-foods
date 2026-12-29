@@ -1,16 +1,16 @@
 import User from '../models/User.js';
 import Worker from '../models/Worker.js';
-import Stall from '../models/Stall.js';
+import {
+  resolveOwnerStallScope,
+  verifyStallOwnership,
+} from '../utils/ownerScope.js';
 
 export const getWorkers = async (req, res, next) => {
   try {
     const { stallId } = req.query;
-    const filter = {};
-    if (stallId && stallId !== 'all') {
-      filter.stallId = stallId;
-    }
+    const { scopedMatch } = await resolveOwnerStallScope(req.user._id, stallId);
 
-    const workers = await Worker.find(filter)
+    const workers = await Worker.find(scopedMatch)
       .populate('userId', 'name email phone isActive lastLoginAt')
       .populate('stallId', 'name stallCode location isActive')
       .sort({ createdAt: -1 });
@@ -44,13 +44,7 @@ export const createWorker = async (req, res, next) => {
       });
     }
 
-    const stall = await Stall.findById(stallId);
-    if (!stall) {
-      return res.status(404).json({
-        success: false,
-        message: 'Selected stall does not exist.',
-      });
-    }
+    const stall = await verifyStallOwnership(req.user._id, stallId);
 
     const existingUser = await User.findOne({ email: email.trim().toLowerCase() });
     if (existingUser) {
@@ -60,10 +54,10 @@ export const createWorker = async (req, res, next) => {
       });
     }
 
-    const workerCount = await Worker.countDocuments();
+    const stallWorkerCount = await Worker.countDocuments({ stallId: stall._id });
     const generatedEmpCode = employeeCode
       ? employeeCode.trim().toUpperCase()
-      : `WRK-${String(workerCount + 1).padStart(3, '0')}`;
+      : `${stall.tokenPrefix}-WRK-${String(stallWorkerCount + 1).padStart(3, '0')}`;
 
     const user = await User.create({
       name: name.trim(),
@@ -114,6 +108,8 @@ export const updateWorker = async (req, res, next) => {
       });
     }
 
+    await verifyStallOwnership(req.user._id, worker.stallId);
+
     const user = await User.findById(worker.userId);
     if (!user) {
       return res.status(404).json({
@@ -124,16 +120,10 @@ export const updateWorker = async (req, res, next) => {
 
     const { name, phone, stallId, shift, dailyWage, password } = req.body;
 
-    if (stallId) {
-      const stall = await Stall.findById(stallId);
-      if (!stall) {
-        return res.status(404).json({
-          success: false,
-          message: 'Target stall not found.',
-        });
-      }
-      worker.stallId = stall._id;
-      user.stallId = stall._id;
+    if (stallId && stallId !== worker.stallId.toString()) {
+      const targetStall = await verifyStallOwnership(req.user._id, stallId);
+      worker.stallId = targetStall._id;
+      user.stallId = targetStall._id;
     }
 
     if (name !== undefined) user.name = name.trim();
@@ -173,6 +163,8 @@ export const toggleWorkerStatus = async (req, res, next) => {
         message: 'Worker not found.',
       });
     }
+
+    await verifyStallOwnership(req.user._id, worker.stallId);
 
     const user = await User.findById(worker.userId);
     const newStatus = !worker.isActive;

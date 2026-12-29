@@ -1,23 +1,20 @@
 import mongoose from 'mongoose';
 import Product from '../models/Product.js';
 import Category from '../models/Category.js';
-import Stall from '../models/Stall.js';
+import {
+  resolveOwnerStallScope,
+  verifyStallOwnership,
+} from '../utils/ownerScope.js';
 
-// @desc    Get products (scoped by stallId for Owner, locked to assigned stall for Worker)
-// @route   GET /api/products?stallId=all|<id>&categoryId=<id>&search=...&includeInactive=true
-// @access  Private (Owner, Worker)
 export const getProducts = async (req, res, next) => {
   try {
-    const { categoryId, search, availability, includeInactive } = req.query;
-    const filter = {};
+    const { stallId, categoryId, search, availability, includeInactive } = req.query;
+    let filter = {};
 
-    if (req.scopedStallId) {
-      if (!mongoose.Types.ObjectId.isValid(req.scopedStallId)) {
-        return res.status(400).json({
-          success: false,
-          message: 'Invalid stallId parameter.',
-        });
-      }
+    if (req.user.role === 'owner') {
+      const { scopedMatch } = await resolveOwnerStallScope(req.user._id, stallId);
+      filter = { ...scopedMatch };
+    } else if (req.scopedStallId) {
       filter.stallId = new mongoose.Types.ObjectId(req.scopedStallId);
     }
 
@@ -59,9 +56,6 @@ export const getProducts = async (req, res, next) => {
   }
 };
 
-// @desc    Create a new product for a specific stall & category
-// @route   POST /api/products
-// @access  Private (Owner only)
 export const createProduct = async (req, res, next) => {
   try {
     const {
@@ -84,13 +78,7 @@ export const createProduct = async (req, res, next) => {
       });
     }
 
-    const stall = await Stall.findById(stallId);
-    if (!stall) {
-      return res.status(404).json({
-        success: false,
-        message: 'Selected stall does not exist.',
-      });
-    }
+    const stall = await verifyStallOwnership(req.user._id, stallId);
 
     const category = await Category.findById(categoryId);
     if (!category) {
@@ -100,7 +88,6 @@ export const createProduct = async (req, res, next) => {
       });
     }
 
-    // Critical Stall Isolation Check: category must belong to the same stall
     if (category.stallId.toString() !== stall._id.toString()) {
       return res.status(400).json({
         success: false,
@@ -145,9 +132,6 @@ export const createProduct = async (req, res, next) => {
   }
 };
 
-// @desc    Update product details (keeps product strictly inside its stall)
-// @route   PUT /api/products/:id
-// @access  Private (Owner only)
 export const updateProduct = async (req, res, next) => {
   try {
     const product = await Product.findById(req.params.id);
@@ -157,6 +141,8 @@ export const updateProduct = async (req, res, next) => {
         message: 'Product not found.',
       });
     }
+
+    await verifyStallOwnership(req.user._id, product.stallId);
 
     const {
       categoryId,
@@ -226,9 +212,6 @@ export const updateProduct = async (req, res, next) => {
   }
 };
 
-// @desc    Quick toggle product availability (Available <-> Sold Out)
-// @route   PATCH /api/products/:id/availability
-// @access  Private (Owner only)
 export const toggleProductAvailability = async (req, res, next) => {
   try {
     const product = await Product.findById(req.params.id);
@@ -238,6 +221,8 @@ export const toggleProductAvailability = async (req, res, next) => {
         message: 'Product not found.',
       });
     }
+
+    await verifyStallOwnership(req.user._id, product.stallId);
 
     product.isAvailable = !product.isAvailable;
     await product.save();
@@ -254,9 +239,6 @@ export const toggleProductAvailability = async (req, res, next) => {
   }
 };
 
-// @desc    Soft archive or restore a product
-// @route   PATCH /api/products/:id/status
-// @access  Private (Owner only)
 export const toggleProductStatus = async (req, res, next) => {
   try {
     const product = await Product.findById(req.params.id);
@@ -266,6 +248,8 @@ export const toggleProductStatus = async (req, res, next) => {
         message: 'Product not found.',
       });
     }
+
+    await verifyStallOwnership(req.user._id, product.stallId);
 
     product.isActive = !product.isActive;
     await product.save();

@@ -10,11 +10,13 @@ export const AuthProvider = ({ children }) => {
   });
   const [loading, setLoading] = useState(true);
   const [ownerExists, setOwnerExists] = useState(true);
+  const [requireInviteKey, setRequireInviteKey] = useState(false);
 
   const checkAuthAndSetup = useCallback(async () => {
     try {
       const setupRes = await api.get('/auth/setup-status');
       setOwnerExists(setupRes.data.ownerExists);
+      setRequireInviteKey(Boolean(setupRes.data.requireInviteKey));
 
       const token = localStorage.getItem('smart_stall_token');
       if (token) {
@@ -24,7 +26,7 @@ export const AuthProvider = ({ children }) => {
       } else {
         setUser(null);
       }
-    } catch (error) {
+    } catch {
       localStorage.removeItem('smart_stall_token');
       localStorage.removeItem('smart_stall_user');
       setUser(null);
@@ -66,6 +68,7 @@ export const AuthProvider = ({ children }) => {
         user,
         loading,
         ownerExists,
+        requireInviteKey,
         login,
         setupOwner,
         logout,

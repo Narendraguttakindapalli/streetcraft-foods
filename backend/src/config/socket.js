@@ -64,9 +64,18 @@ export const initSocket = (httpServer) => {
     if (socket.user?.role === 'worker' && socket.user.stallId) {
       socket.join(`stall_${socket.user.stallId.toString()}`);
     } else if (socket.user?.role === 'owner') {
-      socket.join('owner_all');
-      socket.on('join_stall', (stallId) => {
-        if (stallId) socket.join(`stall_${stallId}`);
+      socket.on('join_stall', async (stallId) => {
+        try {
+          if (stallId) {
+            const owns = await Stall.exists({
+              _id: stallId,
+              createdBy: socket.user._id,
+            });
+            if (owns) socket.join(`stall_${stallId}`);
+          }
+        } catch {
+          // Ignore invalid stallId
+        }
       });
     }
 
@@ -77,7 +86,6 @@ export const initSocket = (httpServer) => {
       }
     });
 
-    // Public Customer Pickup Display Screen room (non-sensitive token status only)
     socket.on('track_stall_display', async (slug) => {
       try {
         if (slug && typeof slug === 'string') {

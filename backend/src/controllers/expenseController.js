@@ -1,7 +1,9 @@
-import mongoose from 'mongoose';
 import Expense from '../models/Expense.js';
-import Stall from '../models/Stall.js';
 import Worker from '../models/Worker.js';
+import {
+  resolveOwnerStallScope,
+  verifyStallOwnership,
+} from '../utils/ownerScope.js';
 
 const parseISTDate = (dateInput) => {
   if (!dateInput) return new Date();
@@ -11,26 +13,14 @@ const parseISTDate = (dateInput) => {
   return new Date(dateInput);
 };
 
-// @desc    Get business expenses (Owner only, scoped by stallId, category, date range)
-// @route   GET /api/expenses?stallId=all|<id>&category=all|<cat>&startDate=YYYY-MM-DD&endDate=YYYY-MM-DD
-// @access  Private (Owner only)
 export const getExpenses = async (req, res, next) => {
   try {
     const { stallId, category, startDate, endDate, includeArchived } = req.query;
-    const filter = {};
+    const { scopedMatch } = await resolveOwnerStallScope(req.user._id, stallId);
+    const filter = { ...scopedMatch };
 
     if (includeArchived !== 'true') {
       filter.isActive = true;
-    }
-
-    if (stallId && stallId !== 'all') {
-      if (!mongoose.Types.ObjectId.isValid(stallId)) {
-        return res.status(400).json({
-          success: false,
-          message: 'Invalid stallId parameter.',
-        });
-      }
-      filter.stallId = new mongoose.Types.ObjectId(stallId);
     }
 
     if (category && category !== 'all') {
@@ -76,9 +66,6 @@ export const getExpenses = async (req, res, next) => {
   }
 };
 
-// @desc    Create an expense record
-// @route   POST /api/expenses
-// @access  Private (Owner only)
 export const createExpense = async (req, res, next) => {
   try {
     const {
@@ -98,13 +85,7 @@ export const createExpense = async (req, res, next) => {
       });
     }
 
-    const stall = await Stall.findById(stallId);
-    if (!stall) {
-      return res.status(404).json({
-        success: false,
-        message: 'Selected stall does not exist.',
-      });
-    }
+    const stall = await verifyStallOwnership(req.user._id, stallId);
 
     const parsedAmount = Number(amount);
     if (Number.isNaN(parsedAmount) || parsedAmount <= 0) {
@@ -139,9 +120,6 @@ export const createExpense = async (req, res, next) => {
   }
 };
 
-// @desc    One-click helper to log daily wages for all active workers of a stall
-// @route   POST /api/expenses/log-wages
-// @access  Private (Owner only)
 export const logDailyWorkerWages = async (req, res, next) => {
   try {
     const { stallId, expenseDate, paymentMode } = req.body;
@@ -152,13 +130,7 @@ export const logDailyWorkerWages = async (req, res, next) => {
       });
     }
 
-    const stall = await Stall.findById(stallId);
-    if (!stall) {
-      return res.status(404).json({
-        success: false,
-        message: 'Stall not found.',
-      });
-    }
+    const stall = await verifyStallOwnership(req.user._id, stallId);
 
     const workers = await Worker.find({
       stallId: stall._id,
@@ -205,9 +177,6 @@ export const logDailyWorkerWages = async (req, res, next) => {
   }
 };
 
-// @desc    Update expense entry
-// @route   PUT /api/expenses/:id
-// @access  Private (Owner only)
 export const updateExpense = async (req, res, next) => {
   try {
     const expense = await Expense.findById(req.params.id);
@@ -217,6 +186,8 @@ export const updateExpense = async (req, res, next) => {
         message: 'Expense not found.',
       });
     }
+
+    await verifyStallOwnership(req.user._id, expense.stallId);
 
     const { category, title, amount, expenseDate, paymentMode, notes } = req.body;
 
@@ -252,9 +223,6 @@ export const updateExpense = async (req, res, next) => {
   }
 };
 
-// @desc    Archive or restore an expense (soft toggle)
-// @route   PATCH /api/expenses/:id/status
-// @access  Private (Owner only)
 export const toggleExpenseStatus = async (req, res, next) => {
   try {
     const expense = await Expense.findById(req.params.id);
@@ -264,6 +232,8 @@ export const toggleExpenseStatus = async (req, res, next) => {
         message: 'Expense not found.',
       });
     }
+
+    await verifyStallOwnership(req.user._id, expense.stallId);
 
     expense.isActive = !expense.isActive;
     await expense.save();

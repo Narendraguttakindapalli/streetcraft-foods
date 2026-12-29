@@ -10,6 +10,7 @@ export const getSetupStatus = async (req, res, next) => {
     res.json({
       success: true,
       ownerExists: ownerCount > 0,
+      requireInviteKey: process.env.REQUIRE_OWNER_INVITE_KEY === 'true',
     });
   } catch (error) {
     next(error);
@@ -21,20 +22,13 @@ export const setupOwner = async (req, res, next) => {
     const ownerCount = await User.countDocuments({ role: 'owner' });
     const { name, email, phone, password, signupKey } = req.body;
 
-    // If an owner already exists, require the secret OWNER_SIGNUP_KEY
-    if (ownerCount > 0) {
+    // Optional invite-key lock ONLY if REQUIRE_OWNER_INVITE_KEY=true is explicitly set
+    if (ownerCount > 0 && process.env.REQUIRE_OWNER_INVITE_KEY === 'true') {
       const configuredKey = process.env.OWNER_SIGNUP_KEY?.trim();
-      if (!configuredKey) {
+      if (!configuredKey || !signupKey || signupKey.trim() !== configuredKey) {
         return res.status(403).json({
           success: false,
-          message:
-            'Additional owner sign up is disabled. Set OWNER_SIGNUP_KEY in backend/.env to enable it.',
-        });
-      }
-      if (!signupKey || signupKey.trim() !== configuredKey) {
-        return res.status(403).json({
-          success: false,
-          message: 'Invalid Owner Invite Key. Contact the primary business owner.',
+          message: 'Invalid Owner Invite Key.',
         });
       }
     }
@@ -288,7 +282,7 @@ export const forgotPassword = async (req, res, next) => {
     res.json({
       success: true,
       message:
-        'If this matches the registered Owner email, a 6-digit OTP has been sent. Check your Gmail inbox (or spam folder).',
+        'If this matches a registered Owner email, a 6-digit OTP has been sent. Check your Gmail inbox (or spam folder).',
     });
   } catch (error) {
     next(error);

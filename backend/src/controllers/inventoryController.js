@@ -1,28 +1,18 @@
-import mongoose from 'mongoose';
 import Inventory from '../models/Inventory.js';
 import StockTransaction from '../models/StockTransaction.js';
 import Expense from '../models/Expense.js';
-import Stall from '../models/Stall.js';
+import {
+  resolveOwnerStallScope,
+  verifyStallOwnership,
+} from '../utils/ownerScope.js';
 
 const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// @desc    Get inventory items (Owner only, scoped by stallId)
-// @route   GET /api/inventory?stallId=all|<id>&lowStockOnly=true|false&search=...&includeInactive=true|false
-// @access  Private (Owner only)
 export const getInventoryItems = async (req, res, next) => {
   try {
     const { stallId, lowStockOnly, search, includeInactive } = req.query;
-    const filter = {};
-
-    if (stallId && stallId !== 'all') {
-      if (!mongoose.Types.ObjectId.isValid(stallId)) {
-        return res.status(400).json({
-          success: false,
-          message: 'Invalid stallId parameter.',
-        });
-      }
-      filter.stallId = new mongoose.Types.ObjectId(stallId);
-    }
+    const { scopedMatch } = await resolveOwnerStallScope(req.user._id, stallId);
+    const filter = { ...scopedMatch };
 
     if (includeInactive !== 'true') {
       filter.isActive = true;
@@ -55,9 +45,6 @@ export const getInventoryItems = async (req, res, next) => {
   }
 };
 
-// @desc    Create a new inventory stock item for a stall
-// @route   POST /api/inventory
-// @access  Private (Owner only)
 export const createInventoryItem = async (req, res, next) => {
   try {
     const {
@@ -79,13 +66,7 @@ export const createInventoryItem = async (req, res, next) => {
       });
     }
 
-    const stall = await Stall.findById(stallId);
-    if (!stall) {
-      return res.status(404).json({
-        success: false,
-        message: 'Selected stall does not exist.',
-      });
-    }
+    const stall = await verifyStallOwnership(req.user._id, stallId);
 
     const trimmedName = itemName.trim();
     const duplicate = await Inventory.findOne({
@@ -162,9 +143,6 @@ export const createInventoryItem = async (req, res, next) => {
   }
 };
 
-// @desc    Update inventory item metadata (name, unit, threshold, cost)
-// @route   PUT /api/inventory/:id
-// @access  Private (Owner only)
 export const updateInventoryItem = async (req, res, next) => {
   try {
     const item = await Inventory.findById(req.params.id);
@@ -174,6 +152,8 @@ export const updateInventoryItem = async (req, res, next) => {
         message: 'Inventory item not found.',
       });
     }
+
+    await verifyStallOwnership(req.user._id, item.stallId);
 
     const { itemName, unit, minThreshold, avgUnitCost } = req.body;
 
@@ -217,9 +197,6 @@ export const updateInventoryItem = async (req, res, next) => {
   }
 };
 
-// @desc    Record a stock transaction (purchase, usage, wastage, adjustment)
-// @route   POST /api/inventory/:id/transaction
-// @access  Private (Owner only)
 export const recordStockTransaction = async (req, res, next) => {
   try {
     const {
@@ -248,6 +225,8 @@ export const recordStockTransaction = async (req, res, next) => {
       });
     }
 
+    await verifyStallOwnership(req.user._id, item.stallId);
+
     const prevQty = item.currentQuantity;
     let updatedQty = prevQty;
     let qtyChange = 0;
@@ -270,7 +249,6 @@ export const recordStockTransaction = async (req, res, next) => {
       txUnitCost = parsedUnitCost;
       totalCost = Number((qty * parsedUnitCost).toFixed(2));
 
-      // Weighted average cost calculation
       if (updatedQty > 0 && parsedUnitCost > 0) {
         const prevValue = prevQty * (item.avgUnitCost || 0);
         const newValue = qty * parsedUnitCost;
@@ -356,23 +334,11 @@ export const recordStockTransaction = async (req, res, next) => {
   }
 };
 
-// @desc    Get stock transaction audit history
-// @route   GET /api/inventory/transactions?stallId=all|<id>&type=all|<type>
-// @access  Private (Owner only)
 export const getStockTransactions = async (req, res, next) => {
   try {
     const { stallId, type } = req.query;
-    const filter = {};
-
-    if (stallId && stallId !== 'all') {
-      if (!mongoose.Types.ObjectId.isValid(stallId)) {
-        return res.status(400).json({
-          success: false,
-          message: 'Invalid stallId parameter.',
-        });
-      }
-      filter.stallId = new mongoose.Types.ObjectId(stallId);
-    }
+    const { scopedMatch } = await resolveOwnerStallScope(req.user._id, stallId);
+    const filter = { ...scopedMatch };
 
     if (type && type !== 'all') {
       filter.type = type;
@@ -394,9 +360,6 @@ export const getStockTransactions = async (req, res, next) => {
   }
 };
 
-// @desc    Archive or restore inventory item
-// @route   PATCH /api/inventory/:id/status
-// @access  Private (Owner only)
 export const toggleInventoryStatus = async (req, res, next) => {
   try {
     const item = await Inventory.findById(req.params.id);
@@ -406,6 +369,8 @@ export const toggleInventoryStatus = async (req, res, next) => {
         message: 'Inventory item not found.',
       });
     }
+
+    await verifyStallOwnership(req.user._id, item.stallId);
 
     item.isActive = !item.isActive;
     await item.save();

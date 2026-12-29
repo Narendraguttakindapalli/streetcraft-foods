@@ -1,11 +1,14 @@
 import crypto from 'crypto';
-import mongoose from 'mongoose';
 import Razorpay from 'razorpay';
 import Order from '../models/Order.js';
 import OrderItem from '../models/OrderItem.js';
 import Payment from '../models/Payment.js';
 import { generateNextStallToken } from '../utils/tokenGenerator.js';
 import { getIO } from '../config/socket.js';
+import {
+  resolveOwnerStallScope,
+  verifyStallOwnership,
+} from '../utils/ownerScope.js';
 
 const hasValidRazorpayKeys = () => {
   const keyId = process.env.RAZORPAY_KEY_ID?.trim() || '';
@@ -466,17 +469,8 @@ export const handleRazorpayWebhook = async (req, res) => {
 export const getPayments = async (req, res, next) => {
   try {
     const { stallId, status, search } = req.query;
-    const filter = {};
-
-    if (stallId && stallId !== 'all') {
-      if (!mongoose.Types.ObjectId.isValid(stallId)) {
-        return res.status(400).json({
-          success: false,
-          message: 'Invalid stallId.',
-        });
-      }
-      filter.stallId = new mongoose.Types.ObjectId(stallId);
-    }
+    const { scopedMatch } = await resolveOwnerStallScope(req.user._id, stallId);
+    const filter = { ...scopedMatch };
 
     if (status && status !== 'all') {
       filter.status = status;
@@ -524,6 +518,8 @@ export const refundPayment = async (req, res, next) => {
         message: 'Payment record not found.',
       });
     }
+
+    await verifyStallOwnership(req.user._id, payment.stallId);
 
     if (payment.status !== 'captured') {
       return res.status(400).json({
