@@ -12,6 +12,7 @@ import {
   X,
   QrCode,
   ShieldCheck,
+  Trash2,
 } from 'lucide-react';
 import api from '../../api/axios';
 import { useStall } from '../../context/StallContext';
@@ -38,6 +39,9 @@ const PaymentsPage = () => {
   });
   const [bankSaving, setBankSaving] = useState(false);
   const [bankError, setBankError] = useState('');
+
+  const [clearBankConfirmOpen, setClearBankConfirmOpen] = useState(false);
+  const [clearingBank, setClearingBank] = useState(false);
 
   const [refundTarget, setRefundTarget] = useState(null);
   const [refunding, setRefunding] = useState(false);
@@ -97,6 +101,19 @@ const PaymentsPage = () => {
     }
   };
 
+  const handleClearBankSettings = async () => {
+    setClearingBank(true);
+    try {
+      const res = await api.delete('/payments/owner-settings');
+      setBankSettings(res.data.settings);
+      setClearBankConfirmOpen(false);
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to remove bank details.');
+    } finally {
+      setClearingBank(false);
+    }
+  };
+
   const handleConfirmRefund = async () => {
     if (!refundTarget) return;
     setRefunding(true);
@@ -112,6 +129,14 @@ const PaymentsPage = () => {
       setRefunding(false);
     }
   };
+
+  const hasSavedBankDetails = Boolean(
+    bankSettings?.upiId ||
+      bankSettings?.bankName ||
+      bankSettings?.accountLast4 ||
+      bankSettings?.ifscCode ||
+      bankSettings?.razorpayKeyId
+  );
 
   const totalCaptured = payments
     .filter((p) => p.status === 'captured')
@@ -190,22 +215,24 @@ const PaymentsPage = () => {
                 Active for My Stalls
               </span>
             ) : (
-              <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-red-500/20 text-red-300 border border-red-500/30">
-                UPI Not Set Yet
+              <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                Using Demo QR Mode
               </span>
             )}
           </div>
 
-          {bankSettings?.upiId ? (
+          {hasSavedBankDetails ? (
             <div className="text-sm text-slate-200 pt-1 space-y-0.5">
-              <p className="flex items-center gap-2">
-                <QrCode className="w-4 h-4 text-amber-400" />
-                <span>
-                  Customer QR UPI ID:{' '}
-                  <strong className="text-white">{bankSettings.upiId}</strong> (
-                  {bankSettings.payeeName})
-                </span>
-              </p>
+              {bankSettings?.upiId && (
+                <p className="flex items-center gap-2">
+                  <QrCode className="w-4 h-4 text-amber-400" />
+                  <span>
+                    Customer QR UPI ID:{' '}
+                    <strong className="text-white">{bankSettings.upiId}</strong> (
+                    {bankSettings.payeeName})
+                  </span>
+                </p>
+              )}
               <p className="text-xs text-slate-400">
                 {bankSettings.bankName ? `${bankSettings.bankName} ` : ''}
                 {bankSettings.accountLast4
@@ -219,22 +246,34 @@ const PaymentsPage = () => {
             </div>
           ) : (
             <p className="text-xs text-slate-300 pt-1 max-w-xl">
-              Add your own UPI ID (PhonePe / GPay / Paytm / Bank UPI) and bank details so
-              customer payment QR codes on your stalls send money directly to{' '}
-              <strong>your</strong> bank account.
+              No personal Bank or UPI details are saved right now. Customer orders will
+              use safe Demo QR preview mode until you add your own UPI ID &amp; bank
+              details.
             </p>
           )}
         </div>
 
-        <button
-          onClick={openBankModal}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-sm cursor-pointer shrink-0"
-        >
-          <Edit3 className="w-4 h-4" />
-          <span>
-            {bankSettings?.upiId ? 'Edit Bank / UPI Details' : 'Add My Bank & UPI'}
-          </span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          {hasSavedBankDetails && (
+            <button
+              onClick={() => setClearBankConfirmOpen(true)}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-red-500/15 hover:bg-red-500/25 text-red-300 border border-red-500/30 font-bold text-sm cursor-pointer"
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>Remove Details</span>
+            </button>
+          )}
+
+          <button
+            onClick={openBankModal}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-sm cursor-pointer"
+          >
+            <Edit3 className="w-4 h-4" />
+            <span>
+              {hasSavedBankDetails ? 'Edit Bank / UPI' : 'Add My Bank & UPI'}
+            </span>
+          </button>
+        </div>
       </div>
 
       {/* Summary Cards */}
@@ -560,6 +599,17 @@ const PaymentsPage = () => {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={clearBankConfirmOpen}
+        title="Remove Bank & UPI Details?"
+        message="This will clear your personal UPI ID, bank account number, IFSC, and Razorpay keys from this account. Customer checkouts will switch back to Demo QR mode until you add them again."
+        confirmLabel="Yes, Remove Details"
+        confirmVariant="danger"
+        onConfirm={handleClearBankSettings}
+        onCancel={() => setClearBankConfirmOpen(false)}
+        loading={clearingBank}
+      />
 
       <ConfirmDialog
         isOpen={Boolean(refundTarget)}

@@ -206,6 +206,47 @@ export const updateOwnerPaymentSettings = async (req, res, next) => {
   }
 };
 
+// @desc    Clear / Remove Owner's Bank & UPI Payment Details
+// @route   DELETE /api/payments/owner-settings
+// @access  Private (Owner only)
+export const clearOwnerPaymentSettings = async (req, res, next) => {
+  try {
+    await User.updateOne(
+      { _id: req.user._id },
+      {
+        $set: {
+          paymentSettings: {
+            payeeName: '',
+            upiId: '',
+            bankName: '',
+            accountNumber: '',
+            accountLast4: '',
+            ifscCode: '',
+            razorpayKeyId: '',
+            razorpayKeySecret: '',
+          },
+        },
+      }
+    );
+
+    res.json({
+      success: true,
+      message: 'Your Bank & UPI details have been removed.',
+      settings: {
+        payeeName: req.user.name || '',
+        upiId: '',
+        bankName: '',
+        accountLast4: '',
+        ifscCode: '',
+        razorpayKeyId: '',
+        hasRazorpaySecret: false,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const createPaymentOrder = async (req, res, next) => {
   try {
     const { orderNumber } = req.body;
@@ -242,7 +283,6 @@ export const createPaymentOrder = async (req, res, next) => {
       });
     }
 
-    // Load THIS stall's Owner payment configuration (no path collision!)
     const owner = await User.findById(order.stallId.createdBy).select(
       '+paymentSettings.razorpayKeySecret'
     );
