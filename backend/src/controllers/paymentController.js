@@ -118,9 +118,6 @@ export const finalizeVerifiedPayment = async (
   return { order, payment, alreadyVerified: false };
 };
 
-// @desc    Get current Owner's Bank & UPI Payment Settings
-// @route   GET /api/payments/owner-settings
-// @access  Private (Owner only)
 export const getOwnerPaymentSettings = async (req, res, next) => {
   try {
     const owner = await User.findById(req.user._id).select(
@@ -145,9 +142,6 @@ export const getOwnerPaymentSettings = async (req, res, next) => {
   }
 };
 
-// @desc    Save current Owner's Bank & UPI Payment Settings
-// @route   PUT /api/payments/owner-settings
-// @access  Private (Owner only)
 export const updateOwnerPaymentSettings = async (req, res, next) => {
   try {
     const {
@@ -212,9 +206,6 @@ export const updateOwnerPaymentSettings = async (req, res, next) => {
   }
 };
 
-// @desc    Create payment order using THAT stall Owner's Bank/UPI/Razorpay details
-// @route   POST /api/payments/create-order
-// @access  Public
 export const createPaymentOrder = async (req, res, next) => {
   try {
     const { orderNumber } = req.body;
@@ -251,9 +242,9 @@ export const createPaymentOrder = async (req, res, next) => {
       });
     }
 
-    // Load THIS stall's Owner payment configuration
+    // Load THIS stall's Owner payment configuration (no path collision!)
     const owner = await User.findById(order.stallId.createdBy).select(
-      'name paymentSettings +paymentSettings.razorpayKeySecret'
+      '+paymentSettings.razorpayKeySecret'
     );
     const ps = owner?.paymentSettings || {};
     const ownerUpiInfo = {
@@ -265,7 +256,6 @@ export const createPaymentOrder = async (req, res, next) => {
 
     const rzpKeys = getRazorpayKeysForOwner(owner);
 
-    // 1. Real Razorpay Checkout (Owner's own Razorpay keys or Platform Razorpay)
     if (rzpKeys) {
       const razorpay = new Razorpay({
         key_id: rzpKeys.keyId,
@@ -315,8 +305,6 @@ export const createPaymentOrder = async (req, res, next) => {
       });
     }
 
-    // 2. Direct Owner UPI QR (Customer scans Owner's real UPI QR -> Worker verifies UTR)
-    // OR 3. Dev Sandbox Mode (shows Owner's real UPI ID in QR + allows Simulate Success)
     const isSandbox = isDevSandboxAllowed();
     if (ownerUpiInfo.configured || isSandbox) {
       const refOrderId = isSandbox
@@ -370,9 +358,6 @@ export const createPaymentOrder = async (req, res, next) => {
   }
 };
 
-// @desc    Customer submits 12-digit UPI Ref/UTR after paying Owner's Direct UPI QR
-// @route   POST /api/payments/submit-utr
-// @access  Public
 export const submitDirectUpiUtr = async (req, res, next) => {
   try {
     const { orderNumber, razorpay_order_id, utrNumber } = req.body;
@@ -414,7 +399,6 @@ export const submitDirectUpiUtr = async (req, res, next) => {
     order.paymentStatus = 'pending_verification';
     await order.save();
 
-    // Notify Stall Worker Terminal to verify UTR against their UPI app / Soundbox
     try {
       const io = getIO();
       if (io) {
