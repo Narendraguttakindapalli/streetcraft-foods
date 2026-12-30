@@ -1,9 +1,11 @@
 import mongoose from 'mongoose';
 import Order from '../models/Order.js';
 import OrderItem from '../models/OrderItem.js';
+import Payment from '../models/Payment.js';
 import Worker from '../models/Worker.js';
 import Stall from '../models/Stall.js';
 import { getIO } from '../config/socket.js';
+import { finalizeVerifiedPayment } from './paymentController.js';
 import {
   resolveOwnerStallScope,
   verifyStallOwnership,
@@ -33,13 +35,15 @@ export const getWorkerOrders = async (req, res, next) => {
   try {
     const { tab = 'active', search = '', stallId } = req.query;
 
-    let filter = {};
+    let stallMatch = {};
     if (req.user.role === 'owner') {
       const { scopedMatch } = await resolveOwnerStallScope(req.user._id, stallId);
-      filter = { ...scopedMatch };
+      stallMatch = scopedMatch;
     } else if (req.scopedStallId) {
-      filter.stallId = new mongoose.Types.ObjectId(req.scopedStallId);
+      stallMatch = { stallId: new mongoose.Types.ObjectId(req.scopedStallId) };
     }
+
+    const filter = { ...stallMatch };
 
     if (tab === 'history') {
       filter.paymentStatus = { $in: ['paid', 'refunded'] };
@@ -61,16 +65,95 @@ export const getWorkerOrders = async (req, res, next) => {
     const sortOrder = tab === 'history' ? { createdAt: -1 } : { createdAt: 1 };
     const limitCount = tab === 'history' ? 100 : 150;
 
-    const orders = await Order.find(filter)
-      .populate('stallId', 'name stallCode tokenPrefix')
-      .sort(sortOrder)
-      .limit(limitCount);
+    const [orders, pendingUpiRaw] = await Promise.all([
+      Order.find(filter)
+        .populate('stallId', 'name stallCode tokenPrefix')
+        .sort(sortOrder)
+        .limit(limitCount),
+      tab === 'active'
+        ? Order.find({ ...stallMatch, paymentStatus: 'pending_verification' })
+            .populate('stallId', 'name stallCode tokenPrefix')
+            .sort({ createdAt: 1 })
+        : Promise.resolve([]),
+    ]);
 
     const enriched = await attachItemsToOrders(orders);
+
+    // Attach UTR details for pending direct-UPI confirmations
+    let pendingUpiOrders = [];
+    if (pendingUpiRaw.length > 0) {
+      const enrichedPending = await attachItemsToOrders(pendingUpiRaw);
+      const pendingPayments = await Payment.find({
+        orderId: { $in: pendingUpiRaw.map((o) => o._id) },
+      }).select('orderId utrNumber upiIdUsed');
+      const payMap = Object.fromEntries(
+        pendingPayments.map((p) => [p.orderId.toString(), p])
+      );
+      pendingUpiOrders = enrichedPending.map((o) => ({
+        ...o,
+        utrNumber: payMap[o._id.toString()]?.utrNumber || '',
+        upiIdUsed: payMap[o._id.toString()]?.upiIdUsed || '',
+      }));
+    }
 
     res.json({
       success: true,
       orders: enriched,
+      pendingUpiOrders,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Staff verifies Direct Owner UPI payment received & issues order token
+// @route   POST /api/worker/orders/:id/confirm-upi
+// @access  Private (Worker for assigned stall, Owner for own stall)
+export const confirmDirectUpiByStaff = async (req, res, next) => {
+  try {
+    const order = await Order.findById(req.params.id);
+    if (!order) {
+      return res.status(404).json({
+        success: false,
+        message: 'Order not found.',
+      });
+    }
+
+    if (
+      req.user.role === 'worker' &&
+      order.stallId.toString() !== req.scopedStallId
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: 'Access denied: Cannot confirm payments for another stall.',
+      });
+    }
+
+    if (req.user.role === 'owner') {
+      await verifyStallOwnership(req.user._id, order.stallId);
+    }
+
+    const payment = await Payment.findOne({ orderId: order._id }).sort({
+      createdAt: -1,
+    });
+    if (!payment) {
+      return res.status(404).json({
+        success: false,
+        message: 'Payment record not found for this order.',
+      });
+    }
+
+    const result = await finalizeVerifiedPayment(payment, {
+      razorpayPaymentId: payment.utrNumber
+        ? `UTR-${payment.utrNumber}`
+        : `UPI-${Date.now()}`,
+      method: 'upi',
+    });
+
+    res.json({
+      success: true,
+      message: `UPI payment confirmed! Token ${result.order.tokenNumber} issued.`,
+      order: result.order,
     });
   } catch (error) {
     next(error);
@@ -97,9 +180,7 @@ export const updateOrderStatus = async (req, res, next) => {
       });
     }
 
-    if (req.user.role === 'owner') {
-      await verifyStallOwnership(req.user._id, order.stallId);
-    } else if (
+    if (
       req.user.role === 'worker' &&
       order.stallId.toString() !== req.scopedStallId
     ) {
@@ -107,6 +188,10 @@ export const updateOrderStatus = async (req, res, next) => {
         success: false,
         message: 'Access denied: You cannot update orders from another stall.',
       });
+    }
+
+    if (req.user.role === 'owner') {
+      await verifyStallOwnership(req.user._id, order.stallId);
     }
 
     if (order.paymentStatus !== 'paid') {

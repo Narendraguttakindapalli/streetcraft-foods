@@ -7,6 +7,11 @@ import {
   CheckCircle2,
   XCircle,
   Clock,
+  Landmark,
+  Edit3,
+  X,
+  QrCode,
+  ShieldCheck,
 } from 'lucide-react';
 import api from '../../api/axios';
 import { useStall } from '../../context/StallContext';
@@ -19,18 +24,37 @@ const PaymentsPage = () => {
   const [statusFilter, setStatusFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
 
+  // Owner Bank & UPI Settings
+  const [bankSettings, setBankSettings] = useState(null);
+  const [bankModalOpen, setBankModalOpen] = useState(false);
+  const [bankForm, setBankForm] = useState({
+    payeeName: '',
+    upiId: '',
+    bankName: '',
+    accountNumber: '',
+    ifscCode: '',
+    razorpayKeyId: '',
+    razorpayKeySecret: '',
+  });
+  const [bankSaving, setBankSaving] = useState(false);
+  const [bankError, setBankError] = useState('');
+
   const [refundTarget, setRefundTarget] = useState(null);
   const [refunding, setRefunding] = useState(false);
 
-  const fetchPayments = useCallback(async () => {
+  const fetchPaymentsAndSettings = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await api.get(
-        `/payments?stallId=${selectedStallId}&status=${statusFilter}&search=${encodeURIComponent(
-          searchQuery
-        )}`
-      );
-      setPayments(res.data.payments || []);
+      const [payRes, settingsRes] = await Promise.all([
+        api.get(
+          `/payments?stallId=${selectedStallId}&status=${statusFilter}&search=${encodeURIComponent(
+            searchQuery
+          )}`
+        ),
+        api.get('/payments/owner-settings'),
+      ]);
+      setPayments(payRes.data.payments || []);
+      setBankSettings(settingsRes.data.settings);
     } catch (err) {
       console.error('Failed to load payments:', err);
     } finally {
@@ -39,8 +63,39 @@ const PaymentsPage = () => {
   }, [selectedStallId, statusFilter, searchQuery]);
 
   useEffect(() => {
-    fetchPayments();
-  }, [fetchPayments]);
+    fetchPaymentsAndSettings();
+  }, [fetchPaymentsAndSettings]);
+
+  const openBankModal = () => {
+    setBankForm({
+      payeeName: bankSettings?.payeeName || '',
+      upiId: bankSettings?.upiId || '',
+      bankName: bankSettings?.bankName || '',
+      accountNumber: '',
+      ifscCode: bankSettings?.ifscCode || '',
+      razorpayKeyId: bankSettings?.razorpayKeyId || '',
+      razorpayKeySecret: '',
+    });
+    setBankError('');
+    setBankModalOpen(true);
+  };
+
+  const handleSaveBankSettings = async (e) => {
+    e.preventDefault();
+    setBankSaving(true);
+    setBankError('');
+    try {
+      const res = await api.put('/payments/owner-settings', bankForm);
+      setBankSettings(res.data.settings);
+      setBankModalOpen(false);
+    } catch (err) {
+      setBankError(
+        err.response?.data?.message || 'Failed to save bank & UPI settings.'
+      );
+    } finally {
+      setBankSaving(false);
+    }
+  };
 
   const handleConfirmRefund = async () => {
     if (!refundTarget) return;
@@ -49,7 +104,7 @@ const PaymentsPage = () => {
       await api.post(`/payments/${refundTarget._id}/refund`, {
         reason: 'Owner issued refund from Payments & Refunds page',
       });
-      await fetchPayments();
+      await fetchPaymentsAndSettings();
       setRefundTarget(null);
     } catch (err) {
       alert(err.response?.data?.message || 'Could not process refund.');
@@ -72,6 +127,12 @@ const PaymentsPage = () => {
         return (
           <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
             <CheckCircle2 className="w-3 h-3" /> Paid
+          </span>
+        );
+      case 'pending_verification':
+        return (
+          <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
+            <Clock className="w-3 h-3" /> Verify UTR
           </span>
         );
       case 'refunded':
@@ -100,19 +161,79 @@ const PaymentsPage = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-slate-900">
-            Payments &amp; Refund History
+            Payments, Bank &amp; UPI Settings
           </h1>
           <p className="text-sm text-slate-500 mt-0.5">
-            Track verified Razorpay transactions, tokens, and issue customer refunds
+            Set your own Bank/UPI details so customer QRs pay directly into your account
           </p>
         </div>
 
         <button
-          onClick={fetchPayments}
+          onClick={fetchPaymentsAndSettings}
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-sm font-semibold cursor-pointer self-start"
         >
           <RefreshCw className="w-4 h-4" />
           <span>Refresh</span>
+        </button>
+      </div>
+
+      {/* OWNER BANK & UPI RECEIVING ACCOUNT CARD */}
+      <div className="bg-slate-950 text-white rounded-2xl p-5 border border-slate-800 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
+              <Landmark className="w-3.5 h-3.5" />
+              My Receiving Bank &amp; UPI Account
+            </span>
+            {bankSettings?.upiId ? (
+              <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                Active for My Stalls
+              </span>
+            ) : (
+              <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-red-500/20 text-red-300 border border-red-500/30">
+                UPI Not Set Yet
+              </span>
+            )}
+          </div>
+
+          {bankSettings?.upiId ? (
+            <div className="text-sm text-slate-200 pt-1 space-y-0.5">
+              <p className="flex items-center gap-2">
+                <QrCode className="w-4 h-4 text-amber-400" />
+                <span>
+                  Customer QR UPI ID:{' '}
+                  <strong className="text-white">{bankSettings.upiId}</strong> (
+                  {bankSettings.payeeName})
+                </span>
+              </p>
+              <p className="text-xs text-slate-400">
+                {bankSettings.bankName ? `${bankSettings.bankName} ` : ''}
+                {bankSettings.accountLast4
+                  ? `• A/C ending ****${bankSettings.accountLast4} `
+                  : ''}
+                {bankSettings.ifscCode ? `• IFSC: ${bankSettings.ifscCode} ` : ''}
+                {bankSettings.razorpayKeyId
+                  ? `• Razorpay: ${bankSettings.razorpayKeyId}`
+                  : ''}
+              </p>
+            </div>
+          ) : (
+            <p className="text-xs text-slate-300 pt-1 max-w-xl">
+              Add your own UPI ID (PhonePe / GPay / Paytm / Bank UPI) and bank details so
+              customer payment QR codes on your stalls send money directly to{' '}
+              <strong>your</strong> bank account.
+            </p>
+          )}
+        </div>
+
+        <button
+          onClick={openBankModal}
+          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-sm cursor-pointer shrink-0"
+        >
+          <Edit3 className="w-4 h-4" />
+          <span>
+            {bankSettings?.upiId ? 'Edit Bank / UPI Details' : 'Add My Bank & UPI'}
+          </span>
         </button>
       </div>
 
@@ -152,7 +273,7 @@ const PaymentsPage = () => {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by Order #, Token (S1-001), or Payment ID..."
+            placeholder="Search by Order #, Token (S1-001), UTR, or Payment ID..."
             className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
           />
         </div>
@@ -164,13 +285,14 @@ const PaymentsPage = () => {
         >
           <option value="all">All Statuses</option>
           <option value="captured">Paid (Captured)</option>
+          <option value="pending_verification">Pending UTR Verification</option>
           <option value="created">Pending</option>
           <option value="failed">Failed</option>
           <option value="refunded">Refunded</option>
         </select>
       </div>
 
-      {/* Transactions List */}
+      {/* Transactions Table */}
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xs">
         {loading ? (
           <div className="p-10 text-center text-sm text-slate-500">
@@ -183,7 +305,7 @@ const PaymentsPage = () => {
               No Payment Records Found
             </h3>
             <p className="text-sm text-slate-500 mt-1">
-              Real customer payments and Razorpay transaction IDs will appear here.
+              Customer payments for your stalls will appear here.
             </p>
           </div>
         ) : (
@@ -193,7 +315,7 @@ const PaymentsPage = () => {
                 <tr className="bg-slate-50 border-b border-slate-200 text-xs font-bold uppercase text-slate-500">
                   <th className="py-3.5 px-4">Order &amp; Token</th>
                   <th className="py-3.5 px-4">Stall</th>
-                  <th className="py-3.5 px-4">Transaction IDs</th>
+                  <th className="py-3.5 px-4">Transaction / UPI Details</th>
                   <th className="py-3.5 px-4">Amount</th>
                   <th className="py-3.5 px-4">Status</th>
                   <th className="py-3.5 px-4 text-right">Action</th>
@@ -224,9 +346,16 @@ const PaymentsPage = () => {
                       <p className="text-slate-700">
                         Pay ID: <code>{p.razorpayPaymentId || '—'}</code>
                       </p>
-                      <p className="text-slate-400">
-                        Order ID: <code>{p.razorpayOrderId}</code>
-                      </p>
+                      {p.upiIdUsed && (
+                        <p className="text-slate-500">
+                          To UPI: <code>{p.upiIdUsed}</code>
+                        </p>
+                      )}
+                      {p.utrNumber && (
+                        <p className="text-blue-700 font-semibold">
+                          UTR: <code>{p.utrNumber}</code>
+                        </p>
+                      )}
                       {p.refundId && (
                         <p className="text-purple-600">
                           Refund ID: <code>{p.refundId}</code>
@@ -263,10 +392,179 @@ const PaymentsPage = () => {
         )}
       </div>
 
+      {/* OWNER BANK & UPI DETAILS MODAL */}
+      {bankModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-xl max-w-lg w-full p-6 my-8 border border-slate-200">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+              <div className="flex items-center gap-2">
+                <Landmark className="w-5 h-5 text-amber-600" />
+                <h3 className="text-lg font-bold text-slate-900">
+                  My Bank &amp; UPI QR Settings
+                </h3>
+              </div>
+              <button
+                onClick={() => setBankModalOpen(false)}
+                className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveBankSettings} className="mt-4 space-y-3.5">
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-xs flex items-start gap-2">
+                <ShieldCheck className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <span>
+                  Your UPI ID &amp; Payee Name are encoded into every payment QR for{' '}
+                  <strong>your stalls</strong>, so customers pay directly into your
+                  bank account.
+                </span>
+              </div>
+
+              {bankError && (
+                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs">
+                  {bankError}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Payee / Account Holder Name *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={bankForm.payeeName}
+                    onChange={(e) =>
+                      setBankForm({ ...bankForm, payeeName: e.target.value })
+                    }
+                    placeholder="e.g., Narendra Kumar"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    UPI ID (PhonePe / GPay / Bank) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={bankForm.upiId}
+                    onChange={(e) =>
+                      setBankForm({ ...bankForm, upiId: e.target.value })
+                    }
+                    placeholder="e.g., 9876543210@ybl"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl lowercase"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Bank Name
+                  </label>
+                  <input
+                    type="text"
+                    value={bankForm.bankName}
+                    onChange={(e) =>
+                      setBankForm({ ...bankForm, bankName: e.target.value })
+                    }
+                    placeholder="SBI / HDFC"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Bank Account No.
+                  </label>
+                  <input
+                    type="text"
+                    value={bankForm.accountNumber}
+                    onChange={(e) =>
+                      setBankForm({ ...bankForm, accountNumber: e.target.value })
+                    }
+                    placeholder={
+                      bankSettings?.accountLast4
+                        ? `****${bankSettings.accountLast4}`
+                        : 'Optional'
+                    }
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    IFSC Code
+                  </label>
+                  <input
+                    type="text"
+                    value={bankForm.ifscCode}
+                    onChange={(e) =>
+                      setBankForm({ ...bankForm, ifscCode: e.target.value })
+                    }
+                    placeholder="SBIN0001234"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl uppercase"
+                  />
+                </div>
+              </div>
+
+              <div className="pt-2 border-t border-slate-200 space-y-2.5">
+                <p className="text-xs font-bold text-slate-700">
+                  Optional: Your Own Razorpay Merchant Keys (for Auto-Verification)
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <input
+                    type="text"
+                    value={bankForm.razorpayKeyId}
+                    onChange={(e) =>
+                      setBankForm({ ...bankForm, razorpayKeyId: e.target.value })
+                    }
+                    placeholder="rzp_live_... or rzp_test_..."
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl"
+                  />
+                  <input
+                    type="password"
+                    value={bankForm.razorpayKeySecret}
+                    onChange={(e) =>
+                      setBankForm({ ...bankForm, razorpayKeySecret: e.target.value })
+                    }
+                    placeholder={
+                      bankSettings?.hasRazorpaySecret
+                        ? 'Secret saved (leave blank to keep)'
+                        : 'Razorpay Key Secret'
+                    }
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl"
+                  />
+                </div>
+              </div>
+
+              <div className="pt-3 flex justify-end gap-3 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setBankModalOpen(false)}
+                  className="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 rounded-xl cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={bankSaving}
+                  className="px-5 py-2 text-sm font-semibold text-slate-950 bg-amber-500 hover:bg-amber-600 rounded-xl cursor-pointer disabled:opacity-60"
+                >
+                  {bankSaving ? 'Saving...' : 'Save Bank & UPI Details'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       <ConfirmDialog
         isOpen={Boolean(refundTarget)}
         title="Issue Full Refund?"
-        message={`Refund ₹${refundTarget?.amountInINR} for order ${refundTarget?.orderId?.orderNumber} (${refundTarget?.razorpayPaymentId})? This will cancel the order and record the refund.`}
+        message={`Refund ₹${refundTarget?.amountInINR} for order ${refundTarget?.orderId?.orderNumber}? This will cancel the order and record the refund.`}
         confirmLabel="Confirm Refund"
         confirmVariant="danger"
         onConfirm={handleConfirmRefund}

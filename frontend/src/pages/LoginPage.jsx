@@ -1,4 +1,3 @@
-
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -441,14 +440,14 @@ const LoginPage = () => {
                 {viewMode === 'forgot_email' || viewMode === 'forgot_otp'
                   ? 'Owner Password Reset'
                   : viewMode === 'signup'
-                  ? 'Create Your Business Account'
+                  ? 'Create Your Stall Owner Account'
                   : 'Sign In to StreetCraft Foods'}
               </h1>
               <p className="text-xs text-slate-400 mt-1">
                 {viewMode === 'forgot_email' || viewMode === 'forgot_otp'
                   ? 'Verify via 6-digit Email OTP'
                   : viewMode === 'signup'
-                  ? 'Your own private dashboard, stalls & daily profits'
+                  ? 'Start your own isolated business dashboard'
                   : 'Owner & Stall Staff Portal'}
               </p>
 
@@ -588,9 +587,8 @@ const LoginPage = () => {
                 <div className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs leading-relaxed">
                   <Shield className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
                   <span>
-                    Start your own fresh workspace! You will get your own private
-                    dashboard to create stalls, workers, menus, and view your daily
-                    profits.
+                    Every Owner gets their own private dashboard, stalls, bank/UPI QR
+                    setup, workers, and profit reports.
                   </span>
                 </div>
 
@@ -742,7 +740,7 @@ const LoginPage = () => {
                         onChange={(e) =>
                           setSignupData({ ...signupData, signupKey: e.target.value })
                         }
-                        placeholder="Enter Invite Key"
+                        placeholder="Enter invite key"
                         className="w-full pl-9 pr-9 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500"
                       />
                       <button
@@ -766,7 +764,9 @@ const LoginPage = () => {
                   disabled={submitting}
                   className="w-full py-2.5 px-4 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-sm rounded-xl transition shadow-sm cursor-pointer disabled:opacity-60"
                 >
-                  {submitting ? 'Creating Workspace...' : 'Create Owner Account'}
+                  {submitting
+                    ? 'Creating Owner Account...'
+                    : 'Create Account & Open My Dashboard'}
                 </button>
               </form>
             )}
@@ -786,7 +786,7 @@ const LoginPage = () => {
                 </button>
 
                 <p className="text-xs text-slate-600 leading-relaxed">
-                  <strong>Owner Only:</strong> Enter your registered Owner Gmail address
+                  <strong>Owner Only:</strong> Enter your registered Owner email address
                   to receive a 6-digit OTP.{' '}
                   <em>
                     (Workers: please ask your Owner to reset your password from the
@@ -964,4 +964,5 @@ const LoginPage = () => {
     </div>
   );
 };
+
 export default LoginPage;

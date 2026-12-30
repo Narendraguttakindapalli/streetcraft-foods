@@ -3,6 +3,7 @@ import Razorpay from 'razorpay';
 import Order from '../models/Order.js';
 import OrderItem from '../models/OrderItem.js';
 import Payment from '../models/Payment.js';
+import User from '../models/User.js';
 import { generateNextStallToken } from '../utils/tokenGenerator.js';
 import { getIO } from '../config/socket.js';
 import {
@@ -10,7 +11,7 @@ import {
   verifyStallOwnership,
 } from '../utils/ownerScope.js';
 
-const hasValidRazorpayKeys = () => {
+const hasEnvRazorpayKeys = () => {
   const keyId = process.env.RAZORPAY_KEY_ID?.trim() || '';
   const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim() || '';
   return keyId.startsWith('rzp_') && keySecret.length > 10;
@@ -19,17 +20,24 @@ const hasValidRazorpayKeys = () => {
 const isDevSandboxAllowed = () => {
   return (
     process.env.NODE_ENV !== 'production' &&
-    process.env.ALLOW_DEV_PAYMENT_SANDBOX === 'true' &&
-    !hasValidRazorpayKeys()
+    process.env.ALLOW_DEV_PAYMENT_SANDBOX === 'true'
   );
 };
 
-const getRazorpayClient = () => {
-  if (!hasValidRazorpayKeys()) return null;
-  return new Razorpay({
-    key_id: process.env.RAZORPAY_KEY_ID.trim(),
-    key_secret: process.env.RAZORPAY_KEY_SECRET.trim(),
-  });
+const getRazorpayKeysForOwner = (owner) => {
+  const oKey = owner?.paymentSettings?.razorpayKeyId?.trim() || '';
+  const oSecret = owner?.paymentSettings?.razorpayKeySecret?.trim() || '';
+  if (oKey.startsWith('rzp_') && oSecret.length > 10) {
+    return { keyId: oKey, keySecret: oSecret, source: 'owner' };
+  }
+  if (hasEnvRazorpayKeys()) {
+    return {
+      keyId: process.env.RAZORPAY_KEY_ID.trim(),
+      keySecret: process.env.RAZORPAY_KEY_SECRET.trim(),
+      source: 'platform',
+    };
+  }
+  return null;
 };
 
 const isValidHmac = (expectedHex, receivedHex) => {
@@ -40,7 +48,7 @@ const isValidHmac = (expectedHex, receivedHex) => {
   return crypto.timingSafeEqual(a, b);
 };
 
-const finalizeVerifiedPayment = async (
+export const finalizeVerifiedPayment = async (
   payment,
   { razorpayPaymentId, razorpaySignature, method, eventId }
 ) => {
@@ -84,10 +92,7 @@ const finalizeVerifiedPayment = async (
       const items = await OrderItem.find({ orderId: order._id }).select(
         'productName unitPrice quantity lineTotal notes'
       );
-      const payload = {
-        ...order.toObject(),
-        items,
-      };
+      const payload = { ...order.toObject(), items };
       const stallRoom = order.stallId.toString();
       io.to(`stall_${stallRoom}`).emit('order:new', payload);
       io.to(`order_${order.orderNumber}`).emit('order:updated', {
@@ -113,6 +118,103 @@ const finalizeVerifiedPayment = async (
   return { order, payment, alreadyVerified: false };
 };
 
+// @desc    Get current Owner's Bank & UPI Payment Settings
+// @route   GET /api/payments/owner-settings
+// @access  Private (Owner only)
+export const getOwnerPaymentSettings = async (req, res, next) => {
+  try {
+    const owner = await User.findById(req.user._id).select(
+      '+paymentSettings.razorpayKeySecret'
+    );
+    const ps = owner?.paymentSettings || {};
+
+    res.json({
+      success: true,
+      settings: {
+        payeeName: ps.payeeName || owner?.name || '',
+        upiId: ps.upiId || '',
+        bankName: ps.bankName || '',
+        accountLast4: ps.accountLast4 || '',
+        ifscCode: ps.ifscCode || '',
+        razorpayKeyId: ps.razorpayKeyId || '',
+        hasRazorpaySecret: Boolean(ps.razorpayKeySecret),
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Save current Owner's Bank & UPI Payment Settings
+// @route   PUT /api/payments/owner-settings
+// @access  Private (Owner only)
+export const updateOwnerPaymentSettings = async (req, res, next) => {
+  try {
+    const {
+      payeeName,
+      upiId,
+      bankName,
+      accountNumber,
+      ifscCode,
+      razorpayKeyId,
+      razorpayKeySecret,
+    } = req.body;
+
+    if (upiId && !/^[\w.-]+@[\w.-]+$/.test(upiId.trim())) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please enter a valid UPI ID (e.g., name@okicici, 9876543210@ybl).',
+      });
+    }
+
+    const owner = await User.findById(req.user._id).select(
+      '+paymentSettings.accountNumber +paymentSettings.razorpayKeySecret'
+    );
+
+    const existing = owner.paymentSettings || {};
+    const cleanAccount = accountNumber?.trim();
+
+    owner.paymentSettings = {
+      payeeName: payeeName !== undefined ? payeeName.trim() : existing.payeeName || '',
+      upiId: upiId !== undefined ? upiId.trim().toLowerCase() : existing.upiId || '',
+      bankName: bankName !== undefined ? bankName.trim() : existing.bankName || '',
+      accountNumber: cleanAccount || existing.accountNumber || '',
+      accountLast4: cleanAccount
+        ? cleanAccount.slice(-4)
+        : existing.accountLast4 || '',
+      ifscCode:
+        ifscCode !== undefined ? ifscCode.trim().toUpperCase() : existing.ifscCode || '',
+      razorpayKeyId:
+        razorpayKeyId !== undefined ? razorpayKeyId.trim() : existing.razorpayKeyId || '',
+      razorpayKeySecret:
+        razorpayKeySecret && razorpayKeySecret.trim()
+          ? razorpayKeySecret.trim()
+          : existing.razorpayKeySecret || '',
+    };
+
+    await owner.save({ validateBeforeSave: false });
+
+    res.json({
+      success: true,
+      message: 'Your Bank & UPI Payment Details have been saved!',
+      settings: {
+        payeeName: owner.paymentSettings.payeeName,
+        upiId: owner.paymentSettings.upiId,
+        bankName: owner.paymentSettings.bankName,
+        accountLast4: owner.paymentSettings.accountLast4,
+        ifscCode: owner.paymentSettings.ifscCode,
+        razorpayKeyId: owner.paymentSettings.razorpayKeyId,
+        hasRazorpaySecret: Boolean(owner.paymentSettings.razorpayKeySecret),
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Create payment order using THAT stall Owner's Bank/UPI/Razorpay details
+// @route   POST /api/payments/create-order
+// @access  Public
 export const createPaymentOrder = async (req, res, next) => {
   try {
     const { orderNumber } = req.body;
@@ -125,7 +227,7 @@ export const createPaymentOrder = async (req, res, next) => {
 
     const order = await Order.findOne({
       orderNumber: orderNumber.toUpperCase().trim(),
-    }).populate('stallId', 'name stallCode slug location tokenPrefix');
+    }).populate('stallId', 'name stallCode slug location tokenPrefix createdBy');
 
     if (!order) {
       return res.status(404).json({
@@ -149,9 +251,27 @@ export const createPaymentOrder = async (req, res, next) => {
       });
     }
 
-    const razorpay = getRazorpayClient();
+    // Load THIS stall's Owner payment configuration
+    const owner = await User.findById(order.stallId.createdBy).select(
+      'name paymentSettings +paymentSettings.razorpayKeySecret'
+    );
+    const ps = owner?.paymentSettings || {};
+    const ownerUpiInfo = {
+      upiId: ps.upiId || '',
+      payeeName: ps.payeeName || owner?.name || order.stallId.name,
+      bankName: ps.bankName || '',
+      configured: Boolean(ps.upiId),
+    };
 
-    if (razorpay) {
+    const rzpKeys = getRazorpayKeysForOwner(owner);
+
+    // 1. Real Razorpay Checkout (Owner's own Razorpay keys or Platform Razorpay)
+    if (rzpKeys) {
+      const razorpay = new Razorpay({
+        key_id: rzpKeys.keyId,
+        key_secret: rzpKeys.keySecret,
+      });
+
       const rzpOrder = await razorpay.orders.create({
         amount: amountInPaise,
         currency: 'INR',
@@ -161,6 +281,7 @@ export const createPaymentOrder = async (req, res, next) => {
           orderNumber: order.orderNumber,
           stallId: order.stallId._id.toString(),
           stallCode: order.stallId.stallCode,
+          ownerId: order.stallId.createdBy.toString(),
         },
       });
 
@@ -169,6 +290,7 @@ export const createPaymentOrder = async (req, res, next) => {
         stallId: order.stallId._id,
         gateway: 'razorpay',
         razorpayOrderId: rzpOrder.id,
+        upiIdUsed: ownerUpiInfo.upiId,
         amountInPaise,
         amountInINR: Number(order.totalAmount),
         currency: 'INR',
@@ -178,11 +300,12 @@ export const createPaymentOrder = async (req, res, next) => {
       return res.status(201).json({
         success: true,
         mode: 'razorpay',
-        keyId: process.env.RAZORPAY_KEY_ID.trim(),
+        keyId: rzpKeys.keyId,
         razorpayOrderId: rzpOrder.id,
         amountInPaise,
         currency: 'INR',
         paymentId: payment._id,
+        ownerUpi: ownerUpiInfo,
         order: {
           orderNumber: order.orderNumber,
           customerName: order.customerName,
@@ -192,13 +315,24 @@ export const createPaymentOrder = async (req, res, next) => {
       });
     }
 
-    if (isDevSandboxAllowed()) {
-      const devOrderId = `order_dev_${crypto.randomBytes(6).toString('hex')}`;
+    // 2. Direct Owner UPI QR (Customer scans Owner's real UPI QR -> Worker verifies UTR)
+    // OR 3. Dev Sandbox Mode (shows Owner's real UPI ID in QR + allows Simulate Success)
+    const isSandbox = isDevSandboxAllowed();
+    if (ownerUpiInfo.configured || isSandbox) {
+      const refOrderId = isSandbox
+        ? `order_dev_${crypto.randomBytes(6).toString('hex')}`
+        : `order_upi_${crypto.randomBytes(6).toString('hex')}`;
+
+      const fallbackUpi =
+        ownerUpiInfo.upiId ||
+        `${order.stallId.slug.replace(/[^a-z0-9]/g, '').slice(0, 14) || 'stall'}@upi`;
+
       const payment = await Payment.create({
         orderId: order._id,
         stallId: order.stallId._id,
-        gateway: 'razorpay',
-        razorpayOrderId: devOrderId,
+        gateway: isSandbox ? 'razorpay' : 'direct_upi',
+        razorpayOrderId: refOrderId,
+        upiIdUsed: fallbackUpi,
         amountInPaise,
         amountInINR: Number(order.totalAmount),
         currency: 'INR',
@@ -208,11 +342,15 @@ export const createPaymentOrder = async (req, res, next) => {
 
       return res.status(201).json({
         success: true,
-        mode: 'dev_sandbox',
-        razorpayOrderId: devOrderId,
+        mode: isSandbox ? 'dev_sandbox' : 'direct_upi',
+        razorpayOrderId: refOrderId,
         amountInPaise,
         currency: 'INR',
         paymentId: payment._id,
+        ownerUpi: {
+          ...ownerUpiInfo,
+          upiId: fallbackUpi,
+        },
         order: {
           orderNumber: order.orderNumber,
           customerName: order.customerName,
@@ -225,7 +363,78 @@ export const createPaymentOrder = async (req, res, next) => {
     return res.status(503).json({
       success: false,
       message:
-        'Razorpay Test API keys are not configured in backend/.env yet.',
+        'This stall owner has not configured their UPI / Razorpay payment details yet.',
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Customer submits 12-digit UPI Ref/UTR after paying Owner's Direct UPI QR
+// @route   POST /api/payments/submit-utr
+// @access  Public
+export const submitDirectUpiUtr = async (req, res, next) => {
+  try {
+    const { orderNumber, razorpay_order_id, utrNumber } = req.body;
+    if (!orderNumber || !razorpay_order_id || !utrNumber || utrNumber.trim().length < 6) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please enter a valid UPI Reference / UTR number (minimum 6 characters).',
+      });
+    }
+
+    const payment = await Payment.findOne({ razorpayOrderId: razorpay_order_id });
+    if (!payment) {
+      return res.status(404).json({
+        success: false,
+        message: 'Payment session not found.',
+      });
+    }
+
+    const order = await Order.findById(payment.orderId);
+    if (!order || order.orderNumber !== orderNumber.toUpperCase().trim()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Order mismatch.',
+      });
+    }
+
+    if (order.paymentStatus === 'paid') {
+      return res.json({
+        success: true,
+        message: 'Order is already verified and paid.',
+        order,
+      });
+    }
+
+    payment.utrNumber = utrNumber.trim().toUpperCase();
+    payment.status = 'pending_verification';
+    await payment.save();
+
+    order.paymentStatus = 'pending_verification';
+    await order.save();
+
+    // Notify Stall Worker Terminal to verify UTR against their UPI app / Soundbox
+    try {
+      const io = getIO();
+      if (io) {
+        io.to(`stall_${order.stallId.toString()}`).emit('payment:pending_utr', {
+          orderId: order._id,
+          orderNumber: order.orderNumber,
+          amountInINR: payment.amountInINR,
+          utrNumber: payment.utrNumber,
+          customerName: order.customerName,
+        });
+      }
+    } catch {
+      // Non-fatal
+    }
+
+    res.json({
+      success: true,
+      message:
+        'UPI Reference submitted! Stall staff is confirming payment to issue your token.',
+      order,
     });
   } catch (error) {
     next(error);
@@ -257,7 +466,10 @@ export const verifyPayment = async (req, res, next) => {
       });
     }
 
-    const order = await Order.findById(payment.orderId);
+    const order = await Order.findById(payment.orderId).populate(
+      'stallId',
+      'createdBy'
+    );
     if (!order || order.orderNumber !== orderNumber.toUpperCase().trim()) {
       return res.status(400).json({
         success: false,
@@ -301,8 +513,11 @@ export const verifyPayment = async (req, res, next) => {
       });
     }
 
-    const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim();
-    if (!keySecret) {
+    const owner = await User.findById(order.stallId.createdBy).select(
+      '+paymentSettings.razorpayKeySecret'
+    );
+    const rzpKeys = getRazorpayKeysForOwner(owner);
+    if (!rzpKeys) {
       return res.status(503).json({
         success: false,
         message: 'Razorpay key secret is missing on server.',
@@ -310,7 +525,7 @@ export const verifyPayment = async (req, res, next) => {
     }
 
     const expectedSignature = crypto
-      .createHmac('sha256', keySecret)
+      .createHmac('sha256', rzpKeys.keySecret)
       .update(`${razorpay_order_id}|${razorpay_payment_id}`)
       .digest('hex');
 
@@ -327,14 +542,15 @@ export const verifyPayment = async (req, res, next) => {
     }
 
     let detectedMethod = method || 'upi';
-    const razorpay = getRazorpayClient();
-    if (razorpay) {
-      try {
-        const rzpPay = await razorpay.payments.fetch(razorpay_payment_id);
-        detectedMethod = rzpPay.method || detectedMethod;
-      } catch {
-        // Non-blocking fallback
-      }
+    try {
+      const razorpay = new Razorpay({
+        key_id: rzpKeys.keyId,
+        key_secret: rzpKeys.keySecret,
+      });
+      const rzpPay = await razorpay.payments.fetch(razorpay_payment_id);
+      detectedMethod = rzpPay.method || detectedMethod;
+    } catch {
+      // Non-blocking fallback
     }
 
     const result = await finalizeVerifiedPayment(payment, {
@@ -492,6 +708,7 @@ export const getPayments = async (req, res, next) => {
             return (
               p.razorpayOrderId?.toLowerCase().includes(q) ||
               p.razorpayPaymentId?.toLowerCase().includes(q) ||
+              p.utrNumber?.toLowerCase().includes(q) ||
               p.orderId?.orderNumber?.toLowerCase().includes(q) ||
               p.orderId?.tokenNumber?.toLowerCase().includes(q)
             );
@@ -528,22 +745,26 @@ export const refundPayment = async (req, res, next) => {
       });
     }
 
-    if (payment.razorpayOrderId.startsWith('order_dev_')) {
-      if (!isDevSandboxAllowed()) {
-        return res.status(403).json({
-          success: false,
-          message: 'Sandbox refunds disabled.',
-        });
-      }
-      payment.refundId = `rfnd_dev_${crypto.randomBytes(5).toString('hex')}`;
+    if (
+      payment.razorpayOrderId.startsWith('order_dev_') ||
+      payment.gateway === 'direct_upi'
+    ) {
+      payment.refundId = `rfnd_manual_${crypto.randomBytes(5).toString('hex')}`;
     } else {
-      const razorpay = getRazorpayClient();
-      if (!razorpay) {
+      const owner = await User.findById(req.user._id).select(
+        '+paymentSettings.razorpayKeySecret'
+      );
+      const rzpKeys = getRazorpayKeysForOwner(owner);
+      if (!rzpKeys) {
         return res.status(503).json({
           success: false,
           message: 'Razorpay API keys are required to process a refund.',
         });
       }
+      const razorpay = new Razorpay({
+        key_id: rzpKeys.keyId,
+        key_secret: rzpKeys.keySecret,
+      });
       const rzpRefund = await razorpay.payments.refund(payment.razorpayPaymentId, {
         amount: payment.amountInPaise,
         notes: {

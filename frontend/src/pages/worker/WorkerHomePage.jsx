@@ -19,6 +19,7 @@ import {
   MonitorSmartphone,
   ArrowRight,
   AlertCircle,
+  IndianRupee,
 } from 'lucide-react';
 import api, { SOCKET_URL } from '../../api/axios';
 import { useAuth } from '../../context/AuthContext';
@@ -43,7 +44,7 @@ const playChime = () => {
       osc.stop(now + idx * 0.12 + 0.32);
     });
   } catch {
-    // Audio playback blocked before user interaction; safe to ignore
+    // Audio playback blocked before user interaction
   }
 };
 
@@ -63,9 +64,10 @@ const WorkerHomePage = () => {
   const { user } = useAuth();
   const stall = user?.stall;
 
-  const [activeTab, setActiveTab] = useState('active'); // 'active' | 'history'
-  const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'new' | 'preparing' | 'ready'
+  const [activeTab, setActiveTab] = useState('active');
+  const [statusFilter, setStatusFilter] = useState('all');
   const [orders, setOrders] = useState([]);
+  const [pendingUpiOrders, setPendingUpiOrders] = useState([]);
   const [historyOrders, setHistoryOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchHistory, setSearchHistory] = useState('');
@@ -74,12 +76,12 @@ const WorkerHomePage = () => {
   const [soundEnabled, setSoundEnabled] = useState(true);
   const soundEnabledRef = useRef(true);
 
-  // Token verification state
   const [tokenInput, setTokenInput] = useState('');
   const [verifyingToken, setVerifyingToken] = useState(false);
   const [verifyError, setVerifyError] = useState('');
   const [verifiedOrderModal, setVerifiedOrderModal] = useState(null);
   const [updatingOrderId, setUpdatingOrderId] = useState(null);
+  const [confirmingUpiId, setConfirmingUpiId] = useState(null);
 
   useEffect(() => {
     soundEnabledRef.current = soundEnabled;
@@ -89,6 +91,7 @@ const WorkerHomePage = () => {
     try {
       const res = await api.get('/worker/orders?tab=active');
       setOrders(res.data.orders || []);
+      setPendingUpiOrders(res.data.pendingUpiOrders || []);
     } catch (err) {
       console.error('Failed to fetch active orders:', err);
     } finally {
@@ -117,7 +120,6 @@ const WorkerHomePage = () => {
     }
   }, [activeTab, fetchHistoryOrders]);
 
-  // Real-time Socket.IO listener locked to this worker's stall
   useEffect(() => {
     const jwtToken = localStorage.getItem('smart_stall_token');
     const socket = io(SOCKET_URL, {
@@ -133,11 +135,17 @@ const WorkerHomePage = () => {
       setSocketConnected(false);
     });
 
+    socket.on('payment:pending_utr', () => {
+      fetchActiveOrders();
+      if (soundEnabledRef.current) playChime();
+    });
+
     socket.on('order:new', (newOrder) => {
       setOrders((prev) => {
         if (prev.some((o) => o._id === newOrder._id)) return prev;
         return [...prev, newOrder];
       });
+      setPendingUpiOrders((prev) => prev.filter((o) => o._id !== newOrder._id));
       if (soundEnabledRef.current) {
         playChime();
       }
@@ -159,6 +167,18 @@ const WorkerHomePage = () => {
       socket.disconnect();
     };
   }, [fetchActiveOrders, fetchHistoryOrders, activeTab]);
+
+  const handleConfirmDirectUpi = async (orderId) => {
+    setConfirmingUpiId(orderId);
+    try {
+      await api.post(`/worker/orders/${orderId}/confirm-upi`);
+      await fetchActiveOrders();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to confirm UPI payment.');
+    } finally {
+      setConfirmingUpiId(null);
+    }
+  };
 
   const handleStatusChange = async (orderId, nextStatus) => {
     setUpdatingOrderId(orderId);
@@ -236,7 +256,63 @@ const WorkerHomePage = () => {
 
   return (
     <div className="space-y-5">
-      {/* Top Bar: Stall Isolation, Live Connection, Token Verifier */}
+      {/* DIRECT OWNER UPI CONFIRMATION PANEL */}
+      {pendingUpiOrders.length > 0 && (
+        <div className="bg-blue-50 border-2 border-blue-300 rounded-2xl p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="font-extrabold text-blue-950 text-sm flex items-center gap-2">
+              <IndianRupee className="w-4 h-4 text-blue-700" />
+              <span>
+                Verify Direct UPI Payments ({pendingUpiOrders.length}) — Check Your
+                PhonePe/GPay App Before Confirming!
+              </span>
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {pendingUpiOrders.map((ord) => (
+              <div
+                key={ord._id}
+                className="bg-white rounded-xl border border-blue-200 p-4 flex flex-col justify-between gap-3 shadow-2xs"
+              >
+                <div>
+                  <div className="flex justify-between items-center">
+                    <span className="font-bold text-slate-900 text-sm">
+                      {ord.orderNumber}
+                    </span>
+                    <span className="text-base font-black text-emerald-700">
+                      ₹{ord.totalAmount}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-600 mt-1">
+                    Customer: <strong>{ord.customerName}</strong> • UTR:{' '}
+                    <code className="bg-blue-50 px-1.5 py-0.5 rounded font-bold text-blue-900">
+                      {ord.utrNumber || 'N/A'}
+                    </code>
+                  </p>
+                  <p className="text-xs text-slate-500 mt-1">
+                    {(ord.items || [])
+                      .map((i) => `${i.quantity}× ${i.productName}`)
+                      .join(', ')}
+                  </p>
+                </div>
+
+                <button
+                  onClick={() => handleConfirmDirectUpi(ord._id)}
+                  disabled={confirmingUpiId === ord._id}
+                  className="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs cursor-pointer disabled:opacity-60"
+                >
+                  {confirmingUpiId === ord._id
+                    ? 'Issuing Token...'
+                    : '✓ Confirm Money Received & Issue Token'}
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Top Bar */}
       <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-2xs space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -274,7 +350,6 @@ const WorkerHomePage = () => {
           <div className="flex items-center gap-2">
             <button
               onClick={() => setSoundEnabled((s) => !s)}
-              title={soundEnabled ? 'Mute Order Alerts' : 'Enable Sound Alerts'}
               className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border cursor-pointer ${
                 soundEnabled
                   ? 'bg-amber-50 text-amber-900 border-amber-200'
@@ -304,7 +379,6 @@ const WorkerHomePage = () => {
           </div>
         </div>
 
-        {/* Token Verification Bar */}
         <form
           onSubmit={handleVerifyToken}
           className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row gap-2.5"
@@ -339,7 +413,6 @@ const WorkerHomePage = () => {
         )}
       </div>
 
-      {/* Main Tabs: Active Queue vs Order History */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <button
@@ -390,7 +463,6 @@ const WorkerHomePage = () => {
         )}
       </div>
 
-      {/* ACTIVE ORDER QUEUE */}
       {activeTab === 'active' && (
         <div>
           {loading ? (
@@ -457,7 +529,6 @@ const WorkerHomePage = () => {
                         </span>
                       </div>
 
-                      {/* Order Items */}
                       <ul className="mt-3 space-y-2">
                         {(order.items || []).map((item) => (
                           <li
@@ -533,7 +604,6 @@ const WorkerHomePage = () => {
         </div>
       )}
 
-      {/* ASSIGNED STALL ORDER HISTORY */}
       {activeTab === 'history' && (
         <div className="space-y-4">
           <div className="relative">
@@ -601,7 +671,6 @@ const WorkerHomePage = () => {
         </div>
       )}
 
-      {/* VERIFIED TOKEN POPUP MODAL */}
       {verifiedOrderModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
           <div className="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 border border-slate-200">

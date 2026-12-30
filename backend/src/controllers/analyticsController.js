@@ -96,7 +96,6 @@ export const getAnalyticsOverview = async (req, res, next) => {
 
     const paidFilter = { ...scopedMatch, paymentStatus: 'paid' };
     const expenseFilter = { ...scopedMatch, isActive: true };
-    const ownerAllStallMatch = { stallId: { $in: ownedIds } };
 
     const [
       salesTodayAgg,
@@ -251,10 +250,10 @@ export const getAnalyticsOverview = async (req, res, next) => {
           },
         },
       ]),
-      // Strictly ONLY this owner's stalls for Stall Comparison
+      // ONLY this owner's stalls for Stall Comparison
       Stall.find({ createdBy: req.user._id }).sort({ createdAt: 1 }),
       Order.aggregate([
-        { $match: { ...ownerAllStallMatch, paymentStatus: 'paid' } },
+        { $match: { stallId: { $in: ownedIds }, paymentStatus: 'paid' } },
         {
           $group: {
             _id: '$stallId',
@@ -264,7 +263,7 @@ export const getAnalyticsOverview = async (req, res, next) => {
         },
       ]),
       Expense.aggregate([
-        { $match: { ...ownerAllStallMatch, isActive: true } },
+        { $match: { stallId: { $in: ownedIds }, isActive: true } },
         { $group: { _id: '$stallId', expenses: { $sum: '$amount' } } },
       ]),
       OrderItem.aggregate([
@@ -451,8 +450,8 @@ export const exportBusinessReportCSV = async (req, res, next) => {
   try {
     const { stallId } = req.query;
     const { scopedMatch } = await resolveOwnerStallScope(req.user._id, stallId);
+    let scopeLabel = 'All Stalls Combined';
 
-    let scopeLabel = `${req.user.name} — All Owned Stalls`;
     if (stallId && stallId !== 'all') {
       const stall = await Stall.findById(stallId);
       if (stall) scopeLabel = `${stall.name} (${stall.stallCode})`;
@@ -474,14 +473,10 @@ export const exportBusinessReportCSV = async (req, res, next) => {
     const netProfit = totalRevenue - totalExpenses;
 
     const lines = [];
-    lines.push('STREETCRAFT FOODS — BUSINESS PROFIT & LOSS REPORT');
+    lines.push('StreetCraft Foods — BUSINESS PROFIT & LOSS REPORT');
     lines.push(`Owner,${csvEscape(req.user.name)}`);
     lines.push(`Scope,${csvEscape(scopeLabel)}`);
-    lines.push(
-      `Generated At (IST),${csvEscape(
-        new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })
-      )}`
-    );
+    lines.push(`Generated At (IST),${csvEscape(new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }))}`);
     lines.push('');
     lines.push('SUMMARY');
     lines.push(`Total Paid Orders,${orders.length}`);
@@ -490,9 +485,7 @@ export const exportBusinessReportCSV = async (req, res, next) => {
     lines.push(`Net Profit (Revenue - Expenses) (INR),${netProfit.toFixed(2)}`);
     lines.push('');
     lines.push('PAID ORDERS');
-    lines.push(
-      'Order Number,Token,Stall,Source,Customer,Total (INR),Order Status,Date (IST)'
-    );
+    lines.push('Order Number,Token,Stall,Source,Customer,Total (INR),Order Status,Date (IST)');
     for (const o of orders) {
       lines.push(
         [
@@ -503,9 +496,7 @@ export const exportBusinessReportCSV = async (req, res, next) => {
           o.customerName,
           o.totalAmount.toFixed(2),
           o.orderStatus,
-          new Date(o.createdAt).toLocaleString('en-IN', {
-            timeZone: 'Asia/Kolkata',
-          }),
+          new Date(o.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }),
         ]
           .map(csvEscape)
           .join(',')
@@ -514,9 +505,7 @@ export const exportBusinessReportCSV = async (req, res, next) => {
 
     lines.push('');
     lines.push('BUSINESS EXPENSES');
-    lines.push(
-      'Title,Category,Stall,Payment Mode,Amount (INR),Expense Date (IST),Notes'
-    );
+    lines.push('Title,Category,Stall,Payment Mode,Amount (INR),Expense Date (IST),Notes');
     for (const e of expenses) {
       lines.push(
         [
@@ -525,9 +514,7 @@ export const exportBusinessReportCSV = async (req, res, next) => {
           `${e.stallId?.name || ''} (${e.stallId?.stallCode || ''})`,
           e.paymentMode,
           e.amount.toFixed(2),
-          new Date(e.expenseDate).toLocaleDateString('en-IN', {
-            timeZone: 'Asia/Kolkata',
-          }),
+          new Date(e.expenseDate).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' }),
           e.notes || '',
         ]
           .map(csvEscape)

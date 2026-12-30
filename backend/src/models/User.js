@@ -47,6 +47,16 @@ const userSchema = new mongoose.Schema(
         message: 'A worker account must be assigned to a stall',
       },
     },
+    paymentSettings: {
+      payeeName: { type: String, trim: true, default: '' },
+      upiId: { type: String, trim: true, lowercase: true, default: '' },
+      bankName: { type: String, trim: true, default: '' },
+      accountNumber: { type: String, trim: true, default: '', select: false },
+      accountLast4: { type: String, trim: true, default: '' },
+      ifscCode: { type: String, trim: true, uppercase: true, default: '' },
+      razorpayKeyId: { type: String, trim: true, default: '' },
+      razorpayKeySecret: { type: String, trim: true, default: '', select: false },
+    },
     isActive: {
       type: Boolean,
       default: true,
@@ -80,7 +90,6 @@ userSchema.pre('save', async function () {
   if (!this.isModified('passwordHash')) {
     return;
   }
-  // Guard against double-hashing an already-hashed bcrypt string
   if (/^\$2[aby]\$\d{2}\$.{53}$/.test(this.passwordHash)) {
     return;
   }

@@ -4,7 +4,6 @@ import { io } from 'socket.io-client';
 import { QRCodeCanvas } from 'qrcode.react';
 import {
   Store,
-  CreditCard,
   ArrowLeft,
   Clock,
   ShieldCheck,
@@ -72,8 +71,10 @@ const OrderCheckoutPage = () => {
   const [paying, setPaying] = useState(false);
   const [paymentError, setPaymentError] = useState('');
 
-  const [sandboxSession, setSandboxSession] = useState(null);
-  const [sandboxProcessing, setSandboxProcessing] = useState(false);
+  // Holds either Direct Owner UPI QR or Dev Sandbox QR session
+  const [upiModalSession, setUpiModalSession] = useState(null);
+  const [utrInput, setUtrInput] = useState('');
+  const [modalProcessing, setModalProcessing] = useState(false);
 
   const [justPaid, setJustPaid] = useState(false);
   const autoPrintedRef = useRef(false);
@@ -107,6 +108,9 @@ const OrderCheckoutPage = () => {
 
     socket.on('order:updated', (update) => {
       if (update.orderNumber === orderNumber.toUpperCase()) {
+        if (update.paymentStatus === 'paid') {
+          setJustPaid(true);
+        }
         setOrder((prev) =>
           prev
             ? {
@@ -129,7 +133,6 @@ const OrderCheckoutPage = () => {
   const isKioskOrder =
     source === 'touchscreen' || order?.orderSource === 'touchscreen';
 
-  // Kiosk sequence: Tick (1.2s) -> Print Slip -> Return to Menu (3s)
   useEffect(() => {
     if (justPaid && isPaid && isKioskOrder && !autoPrintedRef.current) {
       autoPrintedRef.current = true;
@@ -184,11 +187,14 @@ const OrderCheckoutPage = () => {
 
       const data = createRes.data;
 
-      if (data.mode === 'dev_sandbox') {
-        setSandboxSession({
+      if (data.mode === 'dev_sandbox' || data.mode === 'direct_upi') {
+        setUpiModalSession({
+          mode: data.mode,
           razorpayOrderId: data.razorpayOrderId,
           amountInINR: (data.amountInPaise / 100).toFixed(2),
+          ownerUpi: data.ownerUpi,
         });
+        setUtrInput('');
         setPaying(false);
         return;
       }
@@ -216,7 +222,6 @@ const OrderCheckoutPage = () => {
               : '',
           contact: data.order.customerPhone || '',
         },
-        // Prioritize UPI & Dynamic Scan QR (PhonePe / GPay / Paytm) at the top
         config: {
           display: {
             blocks: {
@@ -226,9 +231,7 @@ const OrderCheckoutPage = () => {
               },
             },
             sequence: ['block.upi_block'],
-            preferences: {
-              show_default_blocks: true,
-            },
+            preferences: { show_default_blocks: true },
           },
         },
         theme: { color: '#f59e0b' },
@@ -283,18 +286,38 @@ const OrderCheckoutPage = () => {
     }
   };
 
+  const handleSubmitDirectUtr = async (e) => {
+    e.preventDefault();
+    if (!upiModalSession) return;
+    setModalProcessing(true);
+    setPaymentError('');
+    try {
+      await api.post('/payments/submit-utr', {
+        orderNumber: order.orderNumber,
+        razorpay_order_id: upiModalSession.razorpayOrderId,
+        utrNumber: utrInput,
+      });
+      setUpiModalSession(null);
+      await fetchOrder();
+    } catch (err) {
+      setPaymentError(err.response?.data?.message || 'Failed to submit UTR.');
+    } finally {
+      setModalProcessing(false);
+    }
+  };
+
   const handleSandboxSuccess = async () => {
-    if (!sandboxSession) return;
-    setSandboxProcessing(true);
+    if (!upiModalSession) return;
+    setModalProcessing(true);
     setPaymentError('');
     try {
       const verifyRes = await api.post('/payments/verify', {
         orderNumber: order.orderNumber,
-        razorpay_order_id: sandboxSession.razorpayOrderId,
+        razorpay_order_id: upiModalSession.razorpayOrderId,
         method: 'upi',
       });
       setVerifiedPayment(verifyRes.data.payment);
-      setSandboxSession(null);
+      setUpiModalSession(null);
       setJustPaid(true);
       await fetchOrder();
     } catch (err) {
@@ -302,25 +325,25 @@ const OrderCheckoutPage = () => {
         err.response?.data?.message || 'Sandbox verification failed.'
       );
     } finally {
-      setSandboxProcessing(false);
+      setModalProcessing(false);
     }
   };
 
   const handleSandboxFail = async () => {
-    if (!sandboxSession) return;
-    setSandboxProcessing(true);
+    if (!upiModalSession) return;
+    setModalProcessing(true);
     try {
       await api.post('/payments/mark-failed', {
-        razorpay_order_id: sandboxSession.razorpayOrderId,
+        razorpay_order_id: upiModalSession.razorpayOrderId,
         reason: 'Simulated UPI failure in Development Sandbox',
       });
-      setSandboxSession(null);
+      setUpiModalSession(null);
       setPaymentError('Simulated payment failure recorded. You can click Retry Payment.');
       await fetchOrder();
     } catch {
       setPaymentError('Could not record payment failure.');
     } finally {
-      setSandboxProcessing(false);
+      setModalProcessing(false);
     }
   };
 
@@ -347,24 +370,25 @@ const OrderCheckoutPage = () => {
   const stall = order.stallId;
   const backPath = isKioskOrder ? `/kiosk/${stall?.slug}` : `/order/${stall?.slug}`;
 
+  const isPendingVerification = order.paymentStatus === 'pending_verification';
   const isRefunded = order.paymentStatus === 'refunded';
   const isFailed = order.paymentStatus === 'failed';
   const currentStepIdx = STATUS_STEPS.findIndex((s) => s.key === order.orderStatus);
   const prepMins = order.estimatedPrepMinutes || 5;
 
-  const sandboxUpiQrPayload = sandboxSession
-    ? `upi://pay?pa=streetcraftfoods@razorpay&pn=${encodeURIComponent(
-        stall?.name || 'StreetCraft Foods'
-      )}&am=${sandboxSession.amountInINR}&cu=INR&tn=${encodeURIComponent(
+  const ownerUpiQrPayload = upiModalSession
+    ? `upi://pay?pa=${encodeURIComponent(
+        upiModalSession.ownerUpi?.upiId || 'stall@upi'
+      )}&pn=${encodeURIComponent(
+        upiModalSession.ownerUpi?.payeeName || stall?.name || 'StreetCraft Foods'
+      )}&am=${upiModalSession.amountInINR}&cu=INR&tn=${encodeURIComponent(
         order.orderNumber
       )}`
     : '';
 
   return (
     <div className="min-h-screen bg-slate-50 py-8 px-4 print:bg-white print:py-0 print:px-0">
-      {/* =========================================================
-          DEDICATED THERMAL POS SLIP (Visible ONLY when printing!)
-         ========================================================= */}
+      {/* DEDICATED THERMAL POS SLIP */}
       {isPaid && (
         <div className="hidden print:block max-w-[80mm] mx-auto text-black font-mono text-xs p-2">
           <div className="text-center border-b border-dashed border-black pb-2">
@@ -429,9 +453,7 @@ const OrderCheckoutPage = () => {
         </div>
       )}
 
-      {/* =========================================================
-          ON-SCREEN VIEW
-         ========================================================= */}
+      {/* ON-SCREEN VIEW */}
       <div className="max-w-lg mx-auto space-y-5 print:hidden">
         <div className="flex items-center justify-between">
           <Link
@@ -471,6 +493,11 @@ const OrderCheckoutPage = () => {
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 <span>PAID</span>
               </span>
+            ) : isPendingVerification ? (
+              <span className="text-xs font-bold px-3 py-1 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30 flex items-center gap-1.5 shrink-0">
+                <Clock className="w-3.5 h-3.5" />
+                <span>Verifying UPI</span>
+              </span>
             ) : isRefunded ? (
               <span className="text-xs font-bold px-3 py-1 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30 shrink-0">
                 REFUNDED
@@ -487,6 +514,19 @@ const OrderCheckoutPage = () => {
               </span>
             )}
           </div>
+
+          {isPendingVerification && (
+            <div className="bg-blue-50 border-b border-blue-200 p-5 text-center space-y-2">
+              <div className="w-10 h-10 mx-auto border-4 border-blue-500 border-t-transparent rounded-full animate-spin" />
+              <p className="font-bold text-blue-900 text-sm">
+                Confirming UPI Payment with Stall Staff...
+              </p>
+              <p className="text-xs text-blue-700">
+                Your token number will appear automatically on this screen as soon as
+                the stall confirms receipt!
+              </p>
+            </div>
+          )}
 
           {isPaid && order.orderStatus === 'ready' && (
             <div className="bg-emerald-600 text-white p-4 text-center animate-pulse">
@@ -659,7 +699,7 @@ const OrderCheckoutPage = () => {
                   </Link>
                 </div>
               </div>
-            ) : isRefunded ? (
+            ) : isPendingVerification ? null : isRefunded ? (
               <div className="p-4 rounded-xl bg-purple-50 border border-purple-200 text-purple-900 text-xs">
                 This order has been refunded and cancelled.
               </div>
@@ -668,8 +708,8 @@ const OrderCheckoutPage = () => {
                 <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-xs flex items-start gap-2.5">
                   <ShieldCheck className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                   <span>
-                    Click below to display the UPI Scan &amp; Pay QR code (PhonePe,
-                    GPay, Paytm, BHIM). Your token is generated after verification.
+                    Click below to pay via this stall owner&apos;s UPI QR (PhonePe,
+                    GPay, Paytm, BHIM). Your token is issued after verification.
                   </span>
                 </div>
 
@@ -694,36 +734,51 @@ const OrderCheckoutPage = () => {
         </div>
       </div>
 
-      {/* DEVELOPMENT SANDBOX UPI QR MODAL (Shown in dev mode until Razorpay keys are added) */}
-      {sandboxSession && (
+      {/* OWNER-SPECIFIC UPI QR MODAL (Direct UPI OR Dev Sandbox) */}
+      {upiModalSession && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/75 p-4 overflow-y-auto print:hidden">
           <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 my-8 border border-slate-200 text-center">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div className="text-left">
                 <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">
-                  Dev Sandbox UPI QR Preview
+                  {upiModalSession.mode === 'dev_sandbox'
+                    ? 'Test Sandbox • Owner UPI QR'
+                    : 'Direct Owner UPI Payment'}
                 </span>
                 <h3 className="text-lg font-bold text-slate-900 mt-1">
-                  Scan &amp; Pay ₹{sandboxSession.amountInINR}
+                  Scan &amp; Pay ₹{upiModalSession.amountInINR}
                 </h3>
               </div>
               <button
-                onClick={() => setSandboxSession(null)}
+                onClick={() => setUpiModalSession(null)}
                 className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {/* Scannable UPI QR Code Display */}
             <div className="my-4 p-4 rounded-2xl bg-slate-50 border-2 border-dashed border-amber-300 inline-flex flex-col items-center">
               <div className="bg-white p-3 rounded-xl shadow-xs border border-slate-200">
                 <QRCodeCanvas
-                  value={sandboxUpiQrPayload}
+                  value={ownerUpiQrPayload}
                   size={190}
                   level="H"
                   marginSize={2}
                 />
+              </div>
+
+              <div className="mt-3 text-xs space-y-0.5">
+                <p className="font-bold text-slate-900">
+                  Paying To: {upiModalSession.ownerUpi?.payeeName}
+                </p>
+                <p className="text-slate-600">
+                  UPI ID: <code>{upiModalSession.ownerUpi?.upiId}</code>
+                </p>
+                {upiModalSession.ownerUpi?.bankName && (
+                  <p className="text-[11px] text-slate-400">
+                    Bank: {upiModalSession.ownerUpi.bankName}
+                  </p>
+                )}
               </div>
 
               <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5 text-[11px] font-bold">
@@ -740,46 +795,61 @@ const OrderCheckoutPage = () => {
                   BHIM UPI
                 </span>
               </div>
-
-              <p className="text-[11px] text-slate-500 mt-2">
-                Order: <strong>{order.orderNumber}</strong>
-              </p>
             </div>
 
-            <p className="text-[11px] text-slate-500 mb-4 leading-relaxed">
-              <strong>Test Mode Notice:</strong> Do not transfer real money to this
-              sandbox preview QR. Once you add your Razorpay API keys in{' '}
-              <code>backend/.env</code>, this displays Razorpay&apos;s live auto-verifying
-              UPI QR!
-            </p>
-
-            <div className="space-y-2.5">
-              <button
-                onClick={handleSandboxSuccess}
-                disabled={sandboxProcessing}
-                className="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm cursor-pointer disabled:opacity-60"
+            {upiModalSession.ownerUpi?.configured && (
+              <form
+                onSubmit={handleSubmitDirectUtr}
+                className="mb-4 p-3 rounded-xl bg-blue-50 border border-blue-200 text-left space-y-2"
               >
-                {sandboxProcessing
-                  ? 'Verifying on Backend...'
-                  : 'Simulate UPI Payment Success'}
-              </button>
+                <label className="block text-xs font-bold text-blue-950">
+                  Paid via PhonePe/GPay? Enter 12-digit UTR / Ref No.:
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    required
+                    minLength={6}
+                    value={utrInput}
+                    onChange={(e) => setUtrInput(e.target.value)}
+                    placeholder="e.g., 436128945102"
+                    className="flex-1 px-3 py-2 text-xs bg-white border border-blue-200 rounded-lg"
+                  />
+                  <button
+                    type="submit"
+                    disabled={modalProcessing}
+                    className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+                  >
+                    Submit UTR
+                  </button>
+                </div>
+              </form>
+            )}
 
-              <button
-                onClick={handleSandboxFail}
-                disabled={sandboxProcessing}
-                className="w-full py-2.5 px-4 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-semibold text-sm cursor-pointer disabled:opacity-60"
-              >
-                Simulate Payment Failure
-              </button>
+            {upiModalSession.mode === 'dev_sandbox' && (
+              <div className="space-y-2.5 pt-2 border-t border-slate-200">
+                <p className="text-[11px] text-slate-500">
+                  Quick Testing Buttons (Staging / Dev Mode):
+                </p>
+                <button
+                  onClick={handleSandboxSuccess}
+                  disabled={modalProcessing}
+                  className="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm cursor-pointer disabled:opacity-60"
+                >
+                  {modalProcessing
+                    ? 'Verifying on Backend...'
+                    : 'Simulate UPI Payment Success'}
+                </button>
 
-              <button
-                onClick={() => setSandboxSession(null)}
-                disabled={sandboxProcessing}
-                className="w-full py-2 px-4 rounded-xl text-slate-600 hover:bg-slate-100 text-xs font-semibold cursor-pointer"
-              >
-                Cancel &amp; Leave Pending
-              </button>
-            </div>
+                <button
+                  onClick={handleSandboxFail}
+                  disabled={modalProcessing}
+                  className="w-full py-2.5 px-4 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-semibold text-sm cursor-pointer disabled:opacity-60"
+                >
+                  Simulate Payment Failure
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

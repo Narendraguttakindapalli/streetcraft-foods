@@ -16,7 +16,7 @@ const paymentSchema = new mongoose.Schema(
     },
     gateway: {
       type: String,
-      enum: ['razorpay'],
+      enum: ['razorpay', 'direct_upi'],
       default: 'razorpay',
     },
     razorpayOrderId: {
@@ -34,6 +34,16 @@ const paymentSchema = new mongoose.Schema(
     razorpaySignature: {
       type: String,
       default: '',
+    },
+    upiIdUsed: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    utrNumber: {
+      type: String,
+      default: '',
+      trim: true,
     },
     amountInPaise: {
       type: Number,
@@ -55,7 +65,7 @@ const paymentSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['created', 'authorized', 'captured', 'failed', 'refunded'],
+      enum: ['created', 'pending_verification', 'authorized', 'captured', 'failed', 'refunded'],
       default: 'created',
       index: true,
     },
