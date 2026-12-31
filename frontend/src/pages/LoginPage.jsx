@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import {
   Store,
   Lock,
@@ -15,6 +15,7 @@ import {
   KeyRound,
   MonitorSmartphone,
   QrCode,
+  Code2,
 } from 'lucide-react';
 import api from '../api/axios';
 import { useAuth } from '../context/AuthContext';
@@ -25,7 +26,7 @@ const ModifiedStallVanIllustration = () => (
     className="w-full max-w-xl h-auto drop-shadow-2xl select-none"
     xmlns="http://www.w3.org/2000/svg"
     role="img"
-    aria-label="OwnerDesk daytime modified food van with worker inside and mounted touchscreen"
+    aria-label="OwnerDesk daytime modified shop van with worker inside and mounted touchscreen"
   >
     <defs>
       <linearGradient id="daySky" x1="0" y1="0" x2="0" y2="1">
@@ -85,12 +86,12 @@ const ModifiedStallVanIllustration = () => (
       y="94"
       textAnchor="middle"
       fill="#0f172a"
-      fontSize="21"
+      fontSize="20"
       fontWeight="900"
-      letterSpacing="1"
+      letterSpacing="2"
       fontFamily="Inter, Arial, sans-serif"
     >
-      OwnerDesk
+      OWNERDESK
     </text>
     <rect x="235" y="110" width="8" height="14" fill="#475569" />
     <rect x="377" y="110" width="8" height="14" fill="#475569" />
@@ -421,7 +422,7 @@ const LoginPage = () => {
           <div className="mt-5 flex flex-wrap justify-center gap-2.5">
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-xl bg-slate-900/80 border border-slate-700/70 text-slate-200">
               <MonitorSmartphone className="w-3.5 h-3.5 text-amber-400" />
-              Stall Touchscreen Kiosk
+              Touchscreen Kiosk
             </span>
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-xl bg-slate-900/80 border border-slate-700/70 text-slate-200">
               <QrCode className="w-3.5 h-3.5 text-emerald-400" />
@@ -440,7 +441,7 @@ const LoginPage = () => {
                 {viewMode === 'forgot_email' || viewMode === 'forgot_otp'
                   ? 'Owner Password Reset'
                   : viewMode === 'signup'
-                  ? 'Create Your Stall Owner Account'
+                  ? 'Create Your Shop Owner Account'
                   : 'Sign In to OwnerDesk'}
               </h1>
               <p className="text-xs text-slate-400 mt-1">
@@ -448,7 +449,7 @@ const LoginPage = () => {
                   ? 'Verify via 6-digit Email OTP'
                   : viewMode === 'signup'
                   ? 'Start your own isolated business dashboard'
-                  : 'Owner & Stall Staff Portal'}
+                  : 'Owner & Staff Portal'}
               </p>
 
               {(viewMode === 'login' || viewMode === 'signup') && (
@@ -587,7 +588,7 @@ const LoginPage = () => {
                 <div className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs leading-relaxed">
                   <Shield className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
                   <span>
-                    Every Owner gets their own private dashboard, stalls, bank/UPI QR
+                    Every Owner gets their own private dashboard, shops, bank/UPI QR
                     setup, workers, and profit reports.
                   </span>
                 </div>
@@ -957,9 +958,19 @@ const LoginPage = () => {
         </section>
       </div>
 
-      <div className="max-w-7xl w-full mx-auto pt-4 border-t border-slate-800/70 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+      <div className="max-w-7xl w-full mx-auto pt-4 border-t border-slate-800/70 flex flex-wrap items-center justify-between gap-3 text-[11px] text-slate-400">
         <span>Owner Control • Stall Worker Terminals • Customer Ordering</span>
-        <span>Secured with JWT &amp; Razorpay</span>
+
+        <div className="flex items-center gap-4">
+          <span>Secured with JWT &amp; Razorpay</span>
+          <Link
+            to="/about"
+            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-amber-400 border border-slate-700 font-semibold transition"
+          >
+            <Code2 className="w-3.5 h-3.5" />
+            <span>About Team</span>
+          </Link>
+        </div>
       </div>
     </div>
   );

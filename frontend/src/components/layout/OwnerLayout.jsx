@@ -9,6 +9,7 @@ import {
   Package,
   Receipt,
   BarChart3,
+  Code2,
   LogOut,
   Menu,
   X,
@@ -39,6 +40,7 @@ const OwnerLayout = () => {
     { to: '/owner/inventory', label: 'Inventory', icon: Package, active: true },
     { to: '/owner/expenses', label: 'Expenses', icon: Receipt, active: true },
     { to: '/owner/analytics', label: 'Analytics & P&L', icon: BarChart3, active: true },
+    { to: '/owner/about', label: 'About Team', icon: Code2, active: true },
   ];
 
   const SidebarContent = () => (

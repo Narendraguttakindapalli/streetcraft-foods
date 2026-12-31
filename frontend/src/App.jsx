@@ -5,6 +5,7 @@ import ProtectedRoute from './components/common/ProtectedRoute';
 import OwnerLayout from './components/layout/OwnerLayout';
 import WorkerLayout from './components/layout/WorkerLayout';
 import LoginPage from './pages/LoginPage';
+import AboutDeveloperPage from './pages/AboutDeveloperPage';
 import OwnerDashboardPage from './pages/owner/OwnerDashboardPage';
 import StallsPage from './pages/owner/StallsPage';
 import WorkersPage from './pages/owner/WorkersPage';
@@ -25,6 +26,7 @@ function App() {
         <BrowserRouter>
           <Routes>
             <Route path="/login" element={<LoginPage />} />
+            <Route path="/about" element={<AboutDeveloperPage />} />
 
             {/* Public Customer Ordering & Display Routes */}
             <Route
@@ -62,6 +64,7 @@ function App() {
               <Route path="inventory" element={<InventoryPage />} />
               <Route path="expenses" element={<ExpensesPage />} />
               <Route path="analytics" element={<AnalyticsPage />} />
+              <Route path="about" element={<AboutDeveloperPage embedded />} />
             </Route>
 
             {/* Worker Protected Routes */}
