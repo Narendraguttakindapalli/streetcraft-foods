@@ -163,7 +163,7 @@ const StallDisplayBoardPage = () => {
           </div>
           <div>
             <p className="text-xs font-bold uppercase tracking-widest text-amber-400">
-              StreetCraft Foods • {stall.stallCode}
+              OwnerDesk • {stall.stallCode}
             </p>
             <h1 className="text-xl sm:text-2xl font-black tracking-tight">
               {stall.name} — Order Pickup Screen

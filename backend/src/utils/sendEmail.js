@@ -15,7 +15,7 @@ export const sendEmail = async ({ to, subject, text, html }) => {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        from: process.env.EMAIL_FROM || 'StreetCraft Foods <onboarding@resend.dev>',
+        from: process.env.EMAIL_FROM || 'OwnerDesk <onboarding@resend.dev>',
         to: [to],
         subject,
         html,
@@ -44,7 +44,7 @@ export const sendEmail = async ({ to, subject, text, html }) => {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        sender: { name: 'StreetCraft Foods', email: senderEmail },
+        sender: { name: 'OwnerDesk', email: senderEmail },
         to: [{ email: to }],
         subject,
         htmlContent: html,
@@ -74,7 +74,7 @@ export const sendEmail = async ({ to, subject, text, html }) => {
     });
 
     await transporter.sendMail({
-      from: process.env.SMTP_FROM || `"StreetCraft Foods" <${smtpUser}>`,
+      from: process.env.SMTP_FROM || `"OwnerDesk" <${smtpUser}>`,
       to,
       subject,
       text,

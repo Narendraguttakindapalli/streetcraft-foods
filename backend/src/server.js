@@ -16,7 +16,7 @@ const startServer = async () => {
 
   httpServer.listen(PORT, () => {
     console.log(
-      `StreetCraft Foods Backend + Socket.IO running in ${
+      `OwnerDesk Backend + Socket.IO running in ${
         process.env.NODE_ENV || 'development'
       } mode on http://localhost:${PORT}`
     );

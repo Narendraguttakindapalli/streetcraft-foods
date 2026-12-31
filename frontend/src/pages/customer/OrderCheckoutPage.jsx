@@ -212,7 +212,7 @@ const OrderCheckoutPage = () => {
         key: data.keyId,
         amount: data.amountInPaise,
         currency: data.currency || 'INR',
-        name: data.order.stallName || 'StreetCraft Foods',
+        name: data.order.stallName || 'OwnerDesk',
         description: `Order ${data.order.orderNumber}`,
         order_id: data.razorpayOrderId,
         prefill: {
@@ -380,7 +380,7 @@ const OrderCheckoutPage = () => {
     ? `upi://pay?pa=${encodeURIComponent(
         upiModalSession.ownerUpi?.upiId || 'stall@upi'
       )}&pn=${encodeURIComponent(
-        upiModalSession.ownerUpi?.payeeName || stall?.name || 'StreetCraft Foods'
+        upiModalSession.ownerUpi?.payeeName || stall?.name || 'OwnerDesk'
       )}&am=${upiModalSession.amountInINR}&cu=INR&tn=${encodeURIComponent(
         order.orderNumber
       )}`
@@ -392,7 +392,7 @@ const OrderCheckoutPage = () => {
       {isPaid && (
         <div className="hidden print:block max-w-[80mm] mx-auto text-black font-mono text-xs p-2">
           <div className="text-center border-b border-dashed border-black pb-2">
-            <p className="text-sm font-bold uppercase">StreetCraft Foods</p>
+            <p className="text-sm font-bold uppercase">OwnerDesk</p>
             <p className="font-bold">{stall?.name}</p>
             {stall?.location && <p className="text-[10px]">{stall.location}</p>}
             <p className="text-[10px] mt-1">

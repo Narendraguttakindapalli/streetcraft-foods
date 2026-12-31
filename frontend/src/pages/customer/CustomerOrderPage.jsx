@@ -299,7 +299,7 @@ const CustomerOrderPage = ({ mode = 'qr_mobile' }) => {
             </div>
             <div>
               <p className="text-xs font-bold uppercase tracking-widest text-amber-400">
-                StreetCraft Foods
+                OwnerDesk
               </p>
               <p className="text-sm font-extrabold text-white">{stall.stallCode}</p>
             </div>

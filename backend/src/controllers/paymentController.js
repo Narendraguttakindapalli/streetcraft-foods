@@ -792,7 +792,7 @@ export const refundPayment = async (req, res, next) => {
       const rzpRefund = await razorpay.payments.refund(payment.razorpayPaymentId, {
         amount: payment.amountInPaise,
         notes: {
-          reason: reason || 'Owner initiated refund from StreetCraft Foods',
+          reason: reason || 'Owner initiated refund from OwnerDesk',
         },
       });
       payment.refundId = rzpRefund.id;

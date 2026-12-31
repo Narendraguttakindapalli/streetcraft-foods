@@ -1,4 +1,4 @@
-# StreetCraft Foods — Multi-Stall Business Management System
+# OwnerDesk — Multi-Stall Business Management System
 
 A production-ready, full-stack business operations platform built to manage **two independent modified street food vans / stalls** (selling Tea, Coffee, Snacks, Ice Creams, and Beverages) from one centralized system.
 

@@ -235,7 +235,7 @@ const ExpensesPage = () => {
       <div className="p-4 rounded-2xl bg-blue-50 border border-blue-200 text-blue-950 text-xs leading-relaxed flex items-start gap-2.5">
         <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
         <span>
-          <strong>Net Profit Calculation Rule:</strong> SMART STALL calculates net
+          <strong>Net Profit Calculation Rule:</strong> OwnerDesk calculates net
           profit as <strong>Verified Sales Revenue − Recorded Business Expenses</strong>.
           Log actual milk, tea, snacks, rent, electricity, and wage bills here (or
           auto-log via Inventory Purchases) so your profit stays 100% accurate with zero

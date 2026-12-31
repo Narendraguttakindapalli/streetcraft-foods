@@ -263,11 +263,11 @@ export const forgotPassword = async (req, res, next) => {
 
       await sendEmail({
         to: user.email,
-        subject: 'StreetCraft Foods — Owner Password Reset OTP',
-        text: `Hello ${user.name},\n\nYour StreetCraft Foods Owner password reset OTP is: ${otp}\n\nThis OTP is valid for 10 minutes. If you did not request this, please ignore this email.`,
+        subject: 'OwnerDesk — Owner Password Reset OTP',
+        text: `Hello ${user.name},\n\nYour OwnerDesk Owner password reset OTP is: ${otp}\n\nThis OTP is valid for 10 minutes. If you did not request this, please ignore this email.`,
         html: `
           <div style="font-family: Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 12px;">
-            <h2 style="color: #0f172a; margin-top: 0;">StreetCraft Foods — Owner Password Reset</h2>
+            <h2 style="color: #0f172a; margin-top: 0;">OwnerDesk — Owner Password Reset</h2>
             <p style="color: #334155;">Hello <strong>${user.name}</strong>,</p>
             <p style="color: #334155;">Use this 6-digit OTP to reset your Owner password:</p>
             <div style="background: #fef3c7; border: 1px solid #f59e0b; border-radius: 10px; padding: 14px; text-align: center; margin: 16px 0;">

@@ -25,7 +25,7 @@ const ModifiedStallVanIllustration = () => (
     className="w-full max-w-xl h-auto drop-shadow-2xl select-none"
     xmlns="http://www.w3.org/2000/svg"
     role="img"
-    aria-label="StreetCraft Foods daytime modified food van with worker inside and mounted touchscreen"
+    aria-label="OwnerDesk daytime modified food van with worker inside and mounted touchscreen"
   >
     <defs>
       <linearGradient id="daySky" x1="0" y1="0" x2="0" y2="1">
@@ -85,12 +85,12 @@ const ModifiedStallVanIllustration = () => (
       y="94"
       textAnchor="middle"
       fill="#0f172a"
-      fontSize="15"
+      fontSize="21"
       fontWeight="900"
-      letterSpacing="1.2"
+      letterSpacing="1"
       fontFamily="Inter, Arial, sans-serif"
     >
-      STREETCRAFT FOODS
+      OwnerDesk
     </text>
     <rect x="235" y="110" width="8" height="14" fill="#475569" />
     <rect x="377" y="110" width="8" height="14" fill="#475569" />
@@ -400,10 +400,10 @@ const LoginPage = () => {
           </div>
           <div>
             <span className="text-lg font-extrabold tracking-tight text-white block">
-              StreetCraft Foods
+              OwnerDesk
             </span>
             <span className="text-xs text-amber-400 font-semibold">
-              Modified Street Stall Management
+              Multi-Shop Business Management
             </span>
           </div>
         </div>
@@ -441,7 +441,7 @@ const LoginPage = () => {
                   ? 'Owner Password Reset'
                   : viewMode === 'signup'
                   ? 'Create Your Stall Owner Account'
-                  : 'Sign In to StreetCraft Foods'}
+                  : 'Sign In to OwnerDesk'}
               </h1>
               <p className="text-xs text-slate-400 mt-1">
                 {viewMode === 'forgot_email' || viewMode === 'forgot_otp'
@@ -518,7 +518,7 @@ const LoginPage = () => {
                         setLoginEmail(e.target.value);
                         setError('');
                       }}
-                      placeholder="owner@streetcraftfoods.in"
+                      placeholder="support@ownerdesk.in"
                       className="w-full pl-10 pr-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500"
                     />
                   </div>

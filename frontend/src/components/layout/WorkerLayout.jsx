@@ -20,7 +20,7 @@ const WorkerLayout = () => {
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="font-bold text-sm sm:text-base">StreetCraft Foods</h1>
+              <h1 className="font-bold text-sm sm:text-base">OwnerDesk</h1>
               <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
                 Worker Terminal
               </span>

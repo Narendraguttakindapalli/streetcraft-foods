@@ -473,7 +473,7 @@ export const exportBusinessReportCSV = async (req, res, next) => {
     const netProfit = totalRevenue - totalExpenses;
 
     const lines = [];
-    lines.push('StreetCraft Foods — BUSINESS PROFIT & LOSS REPORT');
+    lines.push('OwnerDesk — BUSINESS PROFIT & LOSS REPORT');
     lines.push(`Owner,${csvEscape(req.user.name)}`);
     lines.push(`Scope,${csvEscape(scopeLabel)}`);
     lines.push(`Generated At (IST),${csvEscape(new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }))}`);
@@ -528,7 +528,7 @@ export const exportBusinessReportCSV = async (req, res, next) => {
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader(
       'Content-Disposition',
-      `attachment; filename="streetcraft-foods-report-${todayStr}.csv"`
+      `attachment; filename="ownerdesk-report-${todayStr}.csv"`
     );
     res.send(csvContent);
   } catch (error) {

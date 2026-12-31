@@ -78,7 +78,7 @@ app.use(express.urlencoded({ extended: true }));
 app.get('/api/health', (req, res) => {
   res.json({
     success: true,
-    service: 'StreetCraft Foods API',
+    service: 'OwnerDesk API',
     status: 'running',
     timestamp: new Date().toISOString(),
   });
